@@ -1,0 +1,55 @@
+# Architecture
+
+## Approved bank design
+
+SQLite is authoritative. Versioned private JSON carries the entire bank including historical versions. Markdown is a readable current snapshot only. Restore validates a SQLite snapshot and replaces the bank transactionally after taking a safety backup. Keep snapshots separate from future public vocabulary exports.
+
+Optimize for fast capture with a prompt, derived title, optional fields, free additions to selectors and expandable evidence details. Keep priority and target interview context optional. Support behavioral notes and shared story references immediately. Defer planning and evaluation. Use immutable revision documents and a relational question identity to avoid copying many join tables on each edit. This trades indexed facet queries for simple exact history at personal scale.
+
+## Local deployment
+
+Assume one learner on one computer, initially macOS, using a trusted OS account. Start with a single Python process launched on demand and a browser tab on loopback. Core study workflows should work without internet access. Avoid a separate API server, container, cloud account, and background worker. Compute the due queue when a session starts.
+
+| Choice | Reason | Cost and review point |
+| --- | --- | --- |
+| Streamlit | Short path to forms, Markdown, math, code blocks and charts in Python | Script reruns can duplicate submissions or reset timers. Persist session state and use unique submission IDs. Revisit a native desktop UI if browser use or keyboard workflows prove limiting. |
+| SQLite through Python's standard library | Transactions, constraints and joins suit source links and attempt history | Serialize short writes. Reassess storage before simultaneous multi-user or cross-device editing. |
+| Markdown text in SQLite plus versioned JSON | One authoritative store and readable snapshots with stable relationships | External edits require validated import. Avoid automatic two-way file sync and its conflict rules. |
+| Maintained FSRS implementation, evaluated in the practice phase | Reuse scheduling logic and keep review history portable | Ratings need calibration across problem types. Pin the selected version and compare schedules on fixed histories before upgrades. |
+
+Python, Streamlit and SQLite are approved. Confirm future major dependencies before installation. Start with standard-library unittest and temporary databases. Add UI testing alongside the first screen.
+
+## Boundaries inside one application
+
+- **Views** render forms and results. Handle user actions through application services. A rerun must never count as another attempt.
+- **Application services** coordinate capture, revision, search, session and export operations. Each write owns one transaction. Inject time and randomness for tests.
+- **Domain rules** validate provenance, choose eligible practice items, and define metrics. Use plain typed Python. Keep scheduler-specific fields behind a small adapter.
+- **Storage** owns parameterized SQL, foreign keys on every connection, ordered schema migrations, and backup and restore. Start with direct queries and add full-text indexing only if measured search latency warrants it.
+- **Import and export** translate between external formats and validated records. Parse notes into drafts, show suggestions and conflicts, then commit the confirmed batch atomically. Screenshot and document extraction can produce the same drafts later.
+
+For example, saving an edit checks the expected revision, validates sources, and writes a new revision and its links in one transaction. If another tab edited the same item, show the conflict and preserve the draft. Practice always references the revision presented.
+
+## Privacy, failure modes and recovery
+
+- Default to a user-only directory outside Git, such as ~/Library/Application Support/Interview Prep/ on macOS. Restrict directories to the owner and keep databases, sidecars, logs, and temporary files there. Use equivalent platform directories elsewhere.
+- Bind only to loopback. Keep browser request protections enabled, disable telemetry and block remote embeds. Render imported content as untrusted text with raw HTML disabled. Never execute submitted code. Do not fetch source URLs automatically.
+- SQLite and exports are plaintext by default. Rely initially on account isolation and device encryption. Other processes under that account may read the files. Revisit application encryption and key recovery before use on a shared machine.
+- Use a consistent SQLite backup before migration. Validate integrity, foreign keys and schema version on a separate restored copy before replacement. Retain the original on failure. A private full backup and a shareable skill export have different audiences and separate commands.
+- Private interview recollections and copyrighted material may have disclosure restrictions. Capture minimal permitted notes and references. Exclude all content and practice history from skill exchange. Do not send notes to external models. Start with local rules and reviewed templates.
+- Self-ratings, repeated exposure and sparse data can overstate progress. Surface denominators, separate repeats from transfer, and label intervention results as observational. See [measurement rules](data-model.md).
+
+## Decisions for review
+
+The first milestone assumes a local browser is acceptable, one user owns all records, and plaintext storage on a protected device is sufficient. Confirm these before using real material. Decide backup location, retention and permanent deletion behavior before storing sensitive history.
+
+Later decisions include preferred note formats, rating scales by question type, session time budgets, and what counts as a meaningful retention interval. Validate these with synthetic examples first. Audio capture, remote models, account sync and executable coding sandboxes each require a separate privacy and security review. Job Scout compatibility requires an agreed vocabulary and contract review before any exchange.
+
+## Reviewed ingestion and taxonomy
+
+The Streamlit review session owns temporary drafts. The adapter boundary in bank/ingest.py produces items with a provisional UUID, original excerpt, proposed payload, action, target and optional validation error. Future document, PDF or screenshot adapters should supply these same items and attach only verified evidence. Extraction never runs submitted code or fetches URLs.
+
+Similarity uses an inverted index of concepts with case and whitespace normalization, a small offline synonym vocabulary and user-defined aliases. Binary cosine similarity returns up to three candidates at 0.55 or higher. Exact matches take precedence. The UI caches results for the session and recomputes after relevant changes. No corpus or model download is required. Scores can miss paraphrases and ignore important distinctions such as negation and mathematical operators.
+
+Planning resolves approved categories and simulates decisions in input order. A link or merge targets an existing record or an earlier created entry to avoid cycles among new drafts. Final approval checks the reviewed snapshot inside an immediate SQLite transaction, reruns the plan, takes a consistent pre-write backup and appends revisions. A stale baseline requires review again. JSON bank transfer remains a separate validated history-preserving operation.
+
+Database v2 adds a taxonomy table. A v1 database is backed up before schema upgrade. Restore and bank import accept v1 and v2. Category changes append revisions without rewriting historical payloads. Whole-bank reads simplify validation and conflict detection at personal scale. Large histories and batches with many shared concepts increase memory and matching time. Measure these before adopting a persistent index or more complex synchronization.

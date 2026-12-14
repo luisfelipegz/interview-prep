@@ -1,0 +1,63 @@
+# Development roadmap
+
+Each milestone ends with a runnable demonstration, automated tests covering the acceptance cases, and updated setup and recovery instructions where applicable. Use synthetic data throughout testing. The [architecture](architecture.md) and [logical model](data-model.md) describe the intended boundaries. Later phases can change after observing real use.
+
+## 0. Planning and local setup
+
+- Verify the documentation links, example JSON, Git branch, private file exclusions and absence of remotes.
+- Architecture and Streamlit approved for Milestone 1.
+
+## 1. Local question bank
+
+Deliver quick capture backed by authoritative SQLite. Verify custom types and facets, multiple tracks and companies with confidence, optional priority and interview target, answer notes and shared story keys. Detect duplicate prompts. Export readable Markdown and round-trip all revision payloads through versioned private JSON. Keep scheduling and performance records separate in later migrations.
+
+- Document environment setup, dependency versions, launch and test commands. A fresh installation creates a private database outside the checkout and opens a loopback-only UI. Confirm basic use offline.
+- Create a technical question and a behavioral prompt. Save a draft with missing evidence and verify activation fails until a source is supplied. Attach two distinct sources to one question and preserve both after editing and restarting.
+- Render math, fenced Python and C++ snippets and ordered hints. Verify an embedded script stays inert and a remote image triggers no request.
+- Find records by text, topic, type, difficulty and career track. Verify an unsupported company attribution is excluded and a reviewed candidate report is visibly labeled.
+- Edit and archive an item without losing its earlier revision. Simulate conflicting edits from two tabs and verify neither draft is silently overwritten.
+- Round-trip a bank snapshot into a fresh database and compare IDs, text, sources and links. Repeat without duplicates. Reject corrupt input without partial writes. Restore a separate backup and verify integrity.
+
+## 2. Bulk capture and curation (implemented)
+
+- Extract UTF-8 files and pasted input. Repair invalid JSON objects, edit evidence and explicitly choose create, skip, link or merge before approval.
+- Verify exact matching and offline synonym suggestions against the library and earlier entries. Never treat a score as authorization.
+- Exercise every taxonomy dimension, preserve associations and inspect older revisions after rename and merge. Check v1 migration, v2 round trips and recovery.
+- Test concurrent changes and injected write failures. Confirm the initial snapshot remains intact on failure and the counts reconcile.
+
+- Preview a Markdown note containing three questions, including one with fenced code and one missing provenance. Verify code stays intact and unresolved material remains a draft.
+- Suggest categories from local aliases and rules. Permit correction before save. Flag a duplicate for review and preserve manual choices on reimport.
+- Cancel a preview and simulate an invalid batch. Both leave the bank unchanged. Confirm an accepted batch writes only selected records.
+
+## 3. Practice and scheduling
+
+- Start topic, company, track, seeded random and mixed cumulative sessions. Check filters, empty queues and reproducibility. Include both unseen and due items when available.
+- Hide answers by default. Reveal one hint at a time. Record active time, confidence, independence, errors, outcome and rating. Resume after interruption without duplicate submissions.
+- Evaluate and approve a maintained scheduler. Test due dates and rating transitions against fixed histories with a controlled clock. Replay events after restart and verify equivalent state.
+- Review a template variation that changes an assumption and requires explaining its effect. Confirm it belongs to the original family and carries independent provenance.
+
+## 4. Analytics and weak-topic practice
+
+- Compare a hand-calculated fixture with dashboard totals for accuracy, time, confidence, hints, independent solves, errors, topic and technique. Check first attempts, repeats and time trends separately.
+- Test delayed review boundaries, missing observations, unscored answers and overlapping tags. Repeating one item 50 times must leave the distinct-family count at one.
+- Confirm sparse groups show counts without rankings. Build a weak-topic session from eligible groups, explain its selection, and offer broader practice when evidence is insufficient.
+
+## 5. Resources and adaptive study
+
+- Link books, chapters, lectures, articles and exercises to skills. For a known weakness, suggest a relevant resource and a fresh problem with the reason for each choice.
+- Generate an editable weekly plan within a chosen time budget. Handle missing resources and sparse results without fabricating readings or weaknesses.
+- Record completed actions and compare later performance with a prior window. Show sample sizes and separate unfamiliar material from repeats. Mark insufficient evidence explicitly.
+
+## 6. Behavioral and HR workflows
+
+- Reuse one story across two prompts. Save two revisions of a prepared answer, including one using the STAR framework. Recover each version independently.
+- Self-evaluate a specific version against a rubric and verify scores stay outside technical accuracy. Confirm stories and private responses are absent from bank exports.
+
+## 7. Future interoperability review
+
+- Review the proposed skill vocabulary and version rules with the owner. Use synthetic contract examples to check renames, unknown terms, duplicate identifiers, cycles and unsupported versions.
+- Verify the proposed public fields cannot include notes, company claims, attempts or answers. Keep Job Scout untouched. Actual exchange requires a separate approved assignment.
+
+## Deferred exploration
+
+After the text workflows are stable, evaluate screenshot and document parsing against reviewed drafts. Measure extraction errors on formulas and code before permitting imports. For spoken practice and mock interviews, first define consent, recording location, deletion controls and scoring criteria. No recording or external processing is in the current scope.

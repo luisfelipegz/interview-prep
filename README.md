@@ -1,0 +1,93 @@
+# Interview Prep
+
+A local question bank for technical, research, behavioral and HR interviews. Milestone 2 adds reviewed bulk ingestion and taxonomy management to capture, browsing, revisions and recovery. Practice sessions, analytics, AI, scheduling and Job Scout integration are outside this release.
+
+## Launch
+
+From this repository with the prepared virtual environment, run
+
+```sh
+.venv/bin/streamlit run app.py
+```
+
+Open http://127.0.0.1:8501 if the browser doesn't open automatically. Stop with Ctrl+C. Launch from the project root so Streamlit reads the loopback and telemetry settings. No account or API key is needed.
+
+For a fresh checkout, use Python 3.13 (tested on macOS) and install once before launching.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+## Capture and browse
+
+1. Choose **Add question**. Enter a prompt and save a draft. The title defaults to the first line. Use dollar delimiters for math and fenced code with a language such as python or cpp. Use a numbered Markdown list for ordered hints.
+2. Type a new label into a selector and press Enter. Categories are reused from history. Use matching story keys across prompts to associate them with the same story. Priority and interview target are private notes for preparation.
+3. Expand **Source 1** and choose the actual origin. Include a book locator, URL or encounter details as appropriate. Add additional sources as needed. Active questions require a source. Company claims require written evidence and a personal interview, reconstruction or candidate report. Check **Evidence reviewed** to include those companies in the company filter. Review is your assessment. The app does not verify claims.
+4. In **Library**, search current text, select filters and browse revision history. Edit always starts from the latest revision. Set status to Archived to retire a question. All statuses are visible by default. Save before navigating away. Unsaved form changes may be lost.
+
+Duplicate checks ignore case and whitespace differences across current prompts, including archived questions. This can flag distinct indentation-sensitive code. If a concurrent edit is rejected, copy your draft before reloading and reconcile against the latest revision.
+
+## Bulk import
+
+Open **Bulk import** in the sidebar. Upload UTF-8 Markdown, plain text or JSON files, paste notes, or combine both. For pasted JSON select **Pasted text is JSON**. Choose **Extract for review**. There is no database write during extraction.
+
+For multiline problems, put a line containing only three dashes between entries. Otherwise the parser uses the shallowest Markdown heading level, then numbered, bulleted or Q-prefixed prompts, then blank lines. Adjacent lines each ending in a question mark also work. Separators inside fenced code are ignored. Check the preview for document titles, nested lists and unusual formatting.
+
+````markdown
+Explain the role of a control group.
+---
+What does this function return for an empty list?
+
+```python
+def first(xs):
+    return xs[:1]
+```
+````
+
+Structured ingestion accepts an array of prompt strings or objects, optionally wrapped in a single "questions" property. Only prompt is required. For example, these synthetic entries illustrate two different formats.
+
+```json
+[
+  "Describe a time you changed your mind.",
+  {
+    "prompt": "How would you check for data leakage?",
+    "type": "Experimental design",
+    "topics": ["Machine learning"],
+    "tracks": ["Data science", "Research"],
+    "sources": [{"origin": "Self authored", "reference": "Synthetic example"}]
+  }
+]
+```
+
+Optional string fields are title, type, difficulty, priority, target, hints, solution, mistakes, alternatives, answer_notes and status (Draft, Active or Archived). Use arrays of labels for topics, subtopics, skills, techniques, tracks and stories. A source has an origin and optional reference, url, companies (list), confidence (Unknown, Low, Medium or High), and reviewed (boolean). Origins are Personal interview, Candidate report, Memory reconstruction, Textbook, Public practice, AI generated and Self authored. Imported evidence is user-supplied. Verify it before approval.
+
+1. Check the table for extraction errors and close matches. Exact means the same prompt after case and whitespace normalization. Other scores measure shared concepts using a local synonym dictionary and your taxonomy aliases. They are suggestions, never probabilities. An exact duplicate must be edited, skipped or merged.
+2. Choose **Review entry**. Use **Edit entry and sources** and **Apply edits** to correct a draft. Category suggestions are optional. Rejected objects can be repaired individually. Fix malformed JSON syntax in the input and extract again.
+3. Choose **Create**, **Skip**, **Merge** or **Link**. Merge adds distinct evidence and labels to the target, preserving its main text, status and answers. Incoming scalar alternatives remain in original material. Link creates a separate question visible from both sides. Targets can be saved questions or earlier created entries in this batch.
+4. Choose **Preview final import** to inspect counts and proposed revisions. Linked entries count as created. Skipped and rejected entries are excluded. **Approve final import** writes the batch atomically after creating a local recovery snapshot if anything changed. Use **Data** to restore the snapshot if needed. Restore replaces the full bank, including later edits.
+5. **Cancel batch** discards the review. Unapproved drafts live only in the browser session and Streamlit process. If the bank changes, refresh the review and verify your decisions again.
+
+**Privacy** — Redact before ingestion. Accepted entries retain original text or serialized source objects even after correction. Skipping a row does not remove material embedded in another entry. Keep snapshots and downloads private.
+
+## Taxonomy
+
+Use **Taxonomy** to create, rename, merge, archive or restore categories and add aliases for topics, subtopics, skills, techniques, career tracks and question types. Name matching is case-insensitive within each dimension. Old names remain aliases after rename or merge. Affected questions receive new revisions. Archiving hides a category from new assignments while preserving filters and existing associations. Manual capture still accepts new values directly.
+
+## Data and recovery
+
+SQLite is authoritative. The default private directory is ~/Library/Application Support/Interview Prep on macOS. Override INTERVIEW_PREP_HOME to select a dedicated local directory before launch. Keep it outside Git. Local files and downloads are plaintext. Protect the device and store a separate copy of backups on protected storage. There is no login or automatic backup rotation.
+
+- **Data → JSON** downloads all questions and revisions including sources and private answer notes. This separate transfer path preserves identifiers and full history. Merge a trusted v1 or v2 snapshot into an empty or existing bank. Matching revisions are skipped. V2 includes the taxonomy. Conflicting taxonomy definitions abort the merge. The first launch after v1 automatically backs up and upgrades the database. Invalid history, conflicting revisions or duplicate prompts cancel the entire merge.
+- **Markdown** exports the latest versions, including archives, for reading. Treat Markdown as private and open it in a viewer that blocks external resources. Editing this file does not update SQLite.
+- **Create backup** saves a consistent snapshot beside the live database. Close other editing tabs before restoring. Select a snapshot, confirm replacement, and choose **Restore**. The previous bank is backed up first. To use an off-device backup, put a trusted snapshot-*.sqlite3 file in the private directory. If the live database cannot open, start with a fresh directory via INTERVIEW_PREP_HOME and restore there. Preserve the original files.
+
+## Development
+
+```sh
+.venv/bin/python -m unittest discover -v
+.venv/bin/python -m pip check
+git status --short --branch --untracked-files=all
+```
+
+Tests use temporary banks and synthetic examples. Review the [architecture](docs/architecture.md), [data model](docs/data-model.md), [roadmap](docs/roadmap.md) and [contributor instructions](AGENTS.md). Git allows application and test Python modules, named docs and configuration. Review allowed files for personal content before staging. No publication or remote is authorized.

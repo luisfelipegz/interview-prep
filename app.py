@@ -1,0 +1,391 @@
+"""Local question bank. Run from the repository root."""
+import json
+import os
+import sqlite3
+from pathlib import Path
+
+import streamlit as st
+
+from bank.model import (CONFIDENCE, FACETS, ORIGINS, STATUS, blank, companies,
+                        markdown, matches)
+from bank.store import Bank, current, parse
+from bank.ingest import extract, plan, review_matches, suggestions
+from bank.taxonomy import FIELDS, Vocabulary, values
+from bank.model import validate
+
+st.set_page_config(page_title="Interview Prep", layout="wide")
+ROOT = Path(os.environ.get("INTERVIEW_PREP_HOME",
+                           Path.home() / "Library/Application Support/Interview Prep"))
+DEFAULTS = {
+    "type": ["Conceptual", "Quantitative", "Coding", "Technical", "Research",
+             "Experimental design", "Behavioral", "HR", "Case study"],
+    "topics": ["Machine learning", "Data science", "Physics"],
+    "difficulty": ["Easy", "Medium", "Hard"],
+    "priority": ["Low", "Medium", "High"],
+    "status": list(STATUS),
+}
+NAMES = {"tracks": "Career tracks", "stories": "Story keys", "type": "Question type",
+         "companies": "Reviewed companies", "answer_notes": "Behavioral answer notes",
+         "target": "Target interview", "mistakes": "Common mistakes"}
+
+
+def label(field: str) -> str:
+    return NAMES.get(field, field.capitalize())
+
+
+def render(value: str) -> None:
+    # Disable Markdown image syntax, including reference-style images.
+    st.markdown(value.replace("![", "!\u2063["), unsafe_allow_html=False)
+
+
+def options(rows: list[dict], field: str) -> list[str]:
+    values = list(DEFAULTS.get(field, []))
+    for row in rows:
+        q = row["data"]
+        items = companies(q) if field == "companies" else q[field]
+        values.extend(items if isinstance(items, list) else [items])
+    return list(dict.fromkeys(v for v in values if v))
+
+
+def show(row: dict) -> None:
+    q = row["data"]
+    st.caption(f"Revision {row['revision']} · {row['created']} · {q['status']}")
+    st.text(q["title"])
+    render(q["prompt"])
+    for k in ("type", "difficulty", "priority", "target", *FACETS):
+        if q[k]:
+            st.text(f"{label(k)} · " + (", ".join(q[k]) if isinstance(q[k], list) else q[k]))
+    for k in ("hints", "solution", "alternatives", "mistakes", "answer_notes"):
+        if q[k]:
+            with st.expander(label(k)):
+                render(q[k])
+    for s in q["sources"]:
+        state = "Reviewed" if s["reviewed"] else "Unreviewed"
+        st.text(" · ".join([s["origin"], s["confidence"], state, *s["companies"]]))
+        st.text("\n".join(filter(None, [s["reference"], s["url"]])))
+
+
+def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None = None) -> None:
+    vocab = bank.vocabulary(rows)
+    q = item["data"] if item else previous["data"] if previous else blank()
+    if not previous and not item and "Conceptual" not in vocab.names("type"):
+        q["type"] = next(iter(vocab.names("type")), "")
+    def choices_for(k: str) -> list[str]:
+        names = vocab.names(k) if k in FIELDS else options(rows, k)
+        selected = values(q, k) if k in FIELDS else [q[k]] if isinstance(q[k], str) else q[k]
+        return list(dict.fromkeys(names + [v for v in selected if v]))
+    # Keep defaults stable while editing, even if another tab saves changes.
+    prefix = item["id"] if item else previous["id"] if previous else "new"
+    st.caption("Enter a prompt to save a draft. Type new labels directly in the selectors. Active questions need a source.")
+    with st.form("form-" + prefix, enter_to_submit=False):
+        data = dict(q, sources=[])
+        data["prompt"] = st.text_area("Question", q["prompt"], height=145,
+                                      placeholder="Write a prompt using Markdown, $math$ or fenced code.")
+        title = st.text_input("Title (optional)", q["title"])
+        data["title"] = title.strip() or data["prompt"].strip().split("\n")[0][:90]
+        cols = st.columns(3)
+        for i, k in enumerate(("type", "difficulty", "status", "topics", "skills", "tracks")):
+            choices = choices_for(k)
+            if k in FACETS:
+                data[k] = cols[i % 3].multiselect(label(k), choices, q[k], accept_new_options=True)
+            else:
+                data[k] = cols[i % 3].selectbox(label(k), choices,
+                          index=choices.index(q[k]) if q[k] else None,
+                          accept_new_options=k != "status") or ""
+        with st.expander("More categories and interview details"):
+            for k in ("subtopics", "techniques", "stories"):
+                data[k] = st.multiselect(label(k), choices_for(k), q[k], accept_new_options=True)
+            data["priority"] = st.text_input("Preparation priority", q["priority"])
+            data["target"] = st.text_input(label("target"), q["target"])
+        with st.expander("Hints, solutions and behavioral notes"):
+            for k in ("hints", "solution", "alternatives", "mistakes", "answer_notes"):
+                data[k] = st.text_area(label(k), q[k])
+        count = st.session_state.get(prefix, max(1, len(q["sources"])))
+        for i in range(count):
+            s = q["sources"][i] if i < len(q["sources"]) else {}
+            with st.expander(f"Source {i+1} · optional"):
+                left, right = st.columns(2)
+                origin = left.selectbox("Origin", ORIGINS, index=ORIGINS.index(s["origin"])
+                                        if s else None, key=f"{prefix}-{i}-origin")
+                confidence = right.selectbox("Evidence confidence", CONFIDENCE,
+                    index=CONFIDENCE.index(s.get("confidence", "Unknown")), key=f"{prefix}-{i}-conf")
+                reference = st.text_input("Reference, book locator or interview evidence",
+                                           s.get("reference", ""), key=f"{prefix}-{i}-ref")
+                url = st.text_input("Source URL", s.get("url", ""), key=f"{prefix}-{i}-url")
+                names = st.multiselect("Companies supported by this evidence",
+                    list(dict.fromkeys(options(rows, "companies") + s.get("companies", []))),
+                    s.get("companies", []), accept_new_options=True, key=f"{prefix}-{i}-names")
+                reviewed = st.checkbox("Evidence reviewed", s.get("reviewed", False),
+                                       key=f"{prefix}-{i}-checked")
+                if s and st.checkbox("Remove this source from the next revision", key=f"{prefix}-{i}-remove"):
+                    continue
+                if origin or names or url or reference or reviewed:
+                    data["sources"].append(dict(origin=origin, confidence=confidence,
+                        reference=reference, url=url, companies=names, reviewed=reviewed))
+        more = st.form_submit_button("Add another source")
+        save = st.form_submit_button("Apply edits" if item else "Save question", type="primary")
+    if more:
+        st.session_state[prefix] = count + 1
+        st.rerun()
+    if save:
+        if item:
+            validate(data)
+            item["data"] = vocab.resolve(data)
+            del st.session_state["edit_item"]
+            st.rerun()
+        key = bank.save(data, previous)
+        reset(f"Saved · {key[:8]}")
+
+
+def reset(message: str, finish_batch: bool = False) -> None:
+    keep = {} if finish_batch else {k: st.session_state[k] for k in ("batch", "baseline_import")
+                                   if k in st.session_state}
+    st.session_state.clear()
+    st.session_state.update(keep)
+    st.session_state["message"] = message
+    st.rerun()
+
+
+def transfer(bank: Bank, rows: list[dict]) -> None:
+    st.subheader("Export and import")
+    st.warning("Private files include evidence and answer notes. Keep downloads in protected storage.")
+    st.download_button("JSON · all revisions", bank.export(), "bank.json", "application/json")
+    st.download_button("Markdown · current versions", markdown(current(rows)), "bank.md", "text/markdown")
+    upload = st.file_uploader("Merge a bank JSON file", type="json")
+    if upload:
+        raw = upload.getvalue()
+        incoming = parse(raw)
+        st.write(f"{len(current(incoming))} questions · {len(incoming)} revisions")
+        if st.button("Merge without overwriting"):
+            reset(f"Added {bank.merge(raw)} revisions.")
+    st.subheader("Local recovery")
+    st.text(str(ROOT))
+    if st.button("Create backup"):
+        st.success(bank.backup().name)
+    choices = sorted(ROOT.glob("snapshot-*.sqlite3"), reverse=True)
+    if choices:
+        path = st.selectbox("Backup", choices, format_func=lambda p: p.name)
+        confirmed = st.checkbox("Replace the entire bank and keep a safety backup", key=path.name)
+        if st.button("Restore", disabled=not confirmed):
+            bank.restore(path)
+            reset("Restored. Previous bank retained as a backup.")
+
+
+def taxonomy(vocab: Vocabulary, bank: Bank) -> None:
+    st.subheader("Manage categories")
+    field = st.selectbox("Dimension", FIELDS, format_func=label)
+    terms = [t for t in vocab.terms if t["field"] == field]
+    if terms:
+        st.dataframe([{"Name": t["name"], "Aliases": ", ".join(t["aliases"]),
+                       "Archived": t["archived"]} for t in terms], hide_index=True)
+    action = st.selectbox("Change", ["Create", "Rename", "Add alias", "Merge", "Archive", "Restore"])
+    value = ""
+    if action == "Create":
+        name = st.text_input("Category name")
+    else:
+        name = st.selectbox("Category", vocab.names(field, True))
+        if not name:
+            return
+        if action in ("Rename", "Add alias"):
+            value = st.text_input("New name" if action == "Rename" else "Alias")
+        if action == "Merge":
+            value = st.selectbox("Keep category", [n for n in vocab.names(field) if n != name])
+            if not value:
+                return
+    st.caption("Renames and merges keep old names as aliases and revise affected questions. Archives remain searchable.")
+    if st.button("Apply category change"):
+        count = bank.curate(field, action, name, value)
+        st.session_state["message"] = f"Category updated · {count} questions revised"
+        st.rerun()
+
+
+def summary(counts: dict) -> str:
+    return " · ".join(f"{k.title()} {v}" for k, v in counts.items())
+
+
+def review(bank: Bank, rows: list[dict]) -> None:
+    state = st.session_state
+    st.subheader("Bulk import")
+    st.caption("Private originals are retained, including text removed during editing. Redact sensitive details before extraction.")
+    if "batch" not in state:
+        files = st.file_uploader("Notes or question arrays", type=["md", "markdown", "txt", "json"],
+                                 accept_multiple_files=True)
+        text = st.text_area("Paste questions", height=180,
+                            placeholder="Separate prompts with a blank line or a line containing ---")
+        structured = st.checkbox("Pasted text is JSON")
+        if st.button("Extract for review", type="primary"):
+            items = []
+            for file in files:
+                items.extend(extract(file.getvalue().decode("utf-8-sig"), file.name.lower().endswith(".json")))
+            if text.strip():
+                items.extend(extract(text, structured))
+            if not items:
+                st.warning("Add a file or paste some text.")
+                return
+            state.batch = items
+            state.baseline_import = bank.export()
+            st.rerun()
+        return
+    items = state.batch
+    if st.button("Cancel batch"):
+        reset("Batch cancelled. No import was made.", finish_batch=True)
+    if bank.export() != state.baseline_import:
+        st.warning("Bank changed during review. Refresh and verify the targets again.")
+        if st.button("Refresh review"):
+            state.baseline_import = bank.export()
+            state.pop("final_review", None)
+            state.pop("match_stamp", None)
+            st.rerun()
+        return
+    vocab = bank.vocabulary(rows)
+    if "edit_item" in state:
+        if st.button("Back without applying edits"):
+            del state.edit_item
+            st.rerun()
+        edit(bank, rows, None, items[state.edit_item])
+        return
+    targets = {r["id"]: r["data"] for r in current(rows)}
+    stamp = [(item["id"], item["action"] in ("Create", "Link"),
+              item.get("data", {}).get("prompt")) for item in items]
+    if state.get("match_stamp") != stamp:
+        state.match_results = review_matches(targets, items, vocab)
+        state.match_stamp = stamp
+    candidates = state.match_results
+    report = []
+    for i, item in enumerate(items):
+        prompt = item.get("data", {}).get("prompt", item["original"])
+        matches_found = candidates[i]
+        match = matches_found[0][1] if matches_found else 0
+        report.append({"Entry": i+1, "Action": item["action"], "Prompt": prompt[:120],
+                       "Match": "Exact" if match == 2 else f"{match:.0%}" if match else "",
+                       "Target": targets.get(item["target"], {}).get("title", ""),
+                       "Issue": item.get("error", "")})
+        if item["action"] in ("Create", "Link"):
+            targets[item["id"]] = item["data"]
+    st.dataframe(report, hide_index=True)
+    if state.get("final_review"):
+        if st.button("Back to decisions"):
+            del state.final_review
+            st.rerun()
+        changes, counts = plan(rows, items, vocab)
+        st.write(summary(counts))
+        st.caption("Review all changes below. Approved imports create a local recovery snapshot before writing.")
+        st.json(changes, expanded=False)
+        if st.button("Approve final import", type="primary"):
+            reset(summary(bank.commit_review(items, state.baseline_import)), finish_batch=True)
+        return
+    i = st.selectbox("Review entry", range(len(items)), format_func=lambda n: f"{n+1} · {report[n]['Prompt']}")
+    item = items[i]
+    with st.expander("Original text"):
+        st.code(item["original"], language=None)
+    if "error" in item:
+        st.error(item["error"])
+        corrected = st.text_area("Correct this JSON entry", item["original"], key="repair"+item["id"])
+        if st.button("Validate correction"):
+            repaired = extract("[" + corrected + "]", True)
+            if len(repaired) != 1 or "error" in repaired[0]:
+                st.error(repaired[0].get("error", "Enter one question."))
+            else:
+                item.update(data=repaired[0]["data"], action="Create")
+                del item["error"]
+                st.rerun()
+    else:
+        q = item["data"]
+        st.text(q["prompt"])
+        with st.expander("Metadata and evidence"):
+            st.json(q)
+        if hints := suggestions(q, vocab):
+            st.text("Suggested categories · " + json.dumps(hints, ensure_ascii=False))
+            if st.button("Apply suggestions"):
+                for field, names in hints.items():
+                    q[field] = names[0] if field == "type" else list(dict.fromkeys(q[field] + names))
+                st.rerun()
+        if st.button("Edit entry and sources"):
+            state.edit_item = i
+            st.rerun()
+        allowed = set(targets) - {r["id"] for r in items[i:]}
+        choices = [k for k, score in candidates[i]]
+        for k, score in candidates[i]:
+            kind = "Exact" if score == 2 else f"Similar {score:.0%}"
+            st.text(f"{kind} · {k[:8]} · {targets[k]['prompt']}")
+        candidates_set = set(choices)
+        choices.extend(k for k in targets if k in allowed and k not in candidates_set)
+        actions = ["Create", "Skip", "Merge", "Link"]
+        action = st.selectbox("Decision", actions, index=actions.index(item["action"]), key="action"+item["id"])
+        target = ""
+        if action in ("Merge", "Link"):
+            st.caption("Merge keeps the target wording, combines evidence and labels, and retains incoming material. Link creates a separate related question.")
+            target = st.selectbox("Target question", choices, index=choices.index(item["target"])
+                                  if item["target"] in choices else None,
+                                  format_func=lambda k: f"{targets[k]['title']} · {k[:8]}",
+                                  key="target"+item["id"])
+            if target:
+                st.text(targets[target]["prompt"])
+        if action != item["action"] or target != item["target"]:
+            item.update(action=action, target=target)
+            st.rerun()
+    if st.button("Preview final import", type="primary"):
+        plan(rows, items, vocab)
+        state.final_review = True
+        st.rerun()
+
+
+def main(bank: Bank) -> None:
+    st.title("Interview Prep")
+    if message := st.session_state.pop("message", ""):
+        st.success(message)
+    page = st.sidebar.radio("Workspace", ["Library", "Add question", "Bulk import", "Taxonomy", "Data"])
+    rows = bank.rows()
+    if page == "Bulk import":
+        review(bank, rows)
+    elif page == "Taxonomy":
+        taxonomy(bank.vocabulary(rows), bank)
+    elif page == "Data":
+        transfer(bank, rows)
+    elif page == "Add question":
+        edit(bank, rows, None)
+    elif "editing" in st.session_state:
+        if st.button("Cancel edit"):
+            reset("Edit cancelled.")
+        edit(bank, st.session_state["baseline"], st.session_state["editing"])
+    else:
+        query = st.text_input("Search", placeholder="Search questions, answers and evidence")
+        filters = {}
+        vocab = bank.vocabulary(rows)
+        with st.sidebar.expander("Filters", expanded=True):
+            for k in ("status", "type", "topics", "tracks", "companies", "difficulty",
+                      "skills", "techniques", "subtopics", "stories", "priority"):
+                filters[k] = st.selectbox(label(k), vocab.names(k, True) if k in FIELDS else options(rows, k), index=None, placeholder="All")
+        found = {r["id"]: r for r in current(rows) if matches(r["data"], query, filters)}
+        st.caption(f"{len(found)} questions")
+        if not found:
+            st.info("No matches. Clear filters or choose Add question in the sidebar.")
+            return
+        key = st.selectbox("Question", list(found),
+                           format_func=lambda k: f"{found[k]['data']['title']} · {k[:8]}")
+        if st.button("Edit question"):
+            st.session_state.update(editing=found[key], baseline=rows)
+            st.rerun()
+        history = [r for r in reversed(rows) if r["id"] == key]
+        number = st.selectbox("Revision history", [r["revision"] for r in history], key=key)
+        selected = history[-number]
+        show(selected)
+        q = selected["data"]
+        if q.get("originals"):
+            with st.expander("Original import material"):
+                for original in q["originals"]:
+                    st.code(original, language=None)
+        for r in current(rows):
+            if r["id"] in q.get("links", []) or key in r["data"].get("links", []):
+                st.text(f"Related · {r['data']['title']} · {r['id'][:8]}")
+
+
+bank = Bank(ROOT)
+try:
+    main(bank)
+except ValueError as exc:
+    st.error(str(exc) if type(exc) is ValueError else "Invalid file encoding or JSON.")
+except (OSError, sqlite3.Error, RecursionError):
+    st.error("Could not complete the operation. Check file permissions, format and database availability.")
+finally:
+    bank.db.close()
