@@ -157,12 +157,15 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
             del st.session_state["edit_item"]
             st.rerun()
         key = bank.save(data, previous)
+        st.session_state["saved_question"] = key
         reset(f"Saved · {key[:8]}")
 
 
 def reset(message: str, finish_batch: bool = False) -> None:
     keep = {} if finish_batch else {k: st.session_state[k] for k in ("batch", "baseline_import")
                                    if k in st.session_state}
+    if "saved_question" in st.session_state:
+        keep["saved_question"] = st.session_state["saved_question"]
     st.session_state.clear()
     st.session_state.update(keep)
     st.session_state["message"] = message
@@ -369,7 +372,7 @@ def main(bank: Bank) -> None:
                             key="workspace")
     rows = bank.rows()
     if page == "Study":
-        study_page(bank.db,current(rows))
+        study_page(bank.db, current(rows))
     elif page == "Practice":
         practice(Practice(bank.db), current(rows), render)
     elif page == "Analytics":
@@ -401,14 +404,20 @@ def main(bank: Bank) -> None:
         if not found:
             st.info("No matches. Clear filters or choose Add question in the sidebar.")
             return
-        key = st.selectbox("Question", list(found),
+        saved = st.session_state.pop("saved_question", None)
+        if saved in found:
+            st.session_state.library_question = saved
+        key = st.selectbox("Question", list(found), key="library_question",
                            format_func=lambda k: f"{found[k]['data']['title']} · {k[:8]}")
-        if st.button("Edit question"):
-            st.session_state.update(editing=found[key], baseline=rows)
-            st.rerun()
         history = [r for r in reversed(rows) if r["id"] == key]
         number = st.selectbox("Revision history", [r["revision"] for r in history], key=key)
         selected = history[-number]
+        historical_revision = number != found[key]["revision"]
+        if historical_revision:
+            st.info("Viewing an earlier revision. Select the latest revision to edit.")
+        if st.button("Edit question", disabled=historical_revision):
+            st.session_state.update(editing=found[key], baseline=rows)
+            st.rerun()
         show(selected)
         q = selected["data"]
         if q.get("originals"):

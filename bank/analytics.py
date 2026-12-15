@@ -84,11 +84,15 @@ def read_history(db: sqlite3.Connection, *, include_reveals: bool = False) -> tu
             for k in (*DIMENSIONS, "difficulty", "priority", "target", "title")
         }
         revisions[key, num].update(open=behavioral(q), companies=values(q, "companies"))
+    # Timers live on sessions, including sessions recorded before this distinction.
+    timed_sessions = {sid for sid, in db.execute(
+        "SELECT id FROM sessions WHERE json_extract(state,'$.minutes') > 0"
+    )}
     previous = {}
     output = []
     invalid = 0
-    for key, num, raw in db.execute(
-        "SELECT question,revision,payload FROM attempts ORDER BY rowid"
+    for key, num, raw, sid in db.execute(
+        "SELECT question,revision,payload,session FROM attempts ORDER BY rowid"
     ):
         a = json.loads(raw)
         q = revisions.get((key, num))
@@ -157,7 +161,7 @@ def read_history(db: sqlite3.Connection, *, include_reveals: bool = False) -> tu
             key,
             time,
             q,
-            a.get("mode") or "Unknown",
+            (a.get("mode") or "Unknown") + (" · timed" if sid in timed_sessions else ""),
             cohort,
             source,
             success,

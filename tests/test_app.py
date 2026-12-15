@@ -40,6 +40,22 @@ class Interface(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertTrue(app.success)
 
+    def test_saved_selection_and_revision_edit_guard(self) -> None:
+        app = self.app
+        for prompt in ("First synthetic draft", "Second synthetic draft"):
+            app.radio[0].set_value("Add question").run()
+            app.text_area[0].input(prompt)
+            app.button[-1].click().run()
+            self.assertEqual(app.markdown[0].value, prompt)
+        app.button[0].click().run()
+        app.text_area[0].input("Updated second draft")
+        app.button[-1].click().run()
+        self.assertEqual(app.markdown[0].value, "Updated second draft")
+        revision = next(x for x in app.selectbox if x.label == "Revision history")
+        revision.select(1).run()
+        self.assertTrue(app.button[0].disabled)
+        self.assertEqual(app.markdown[0].value, "Second synthetic draft")
+
     def test_draft_validation_and_duplicate(self) -> None:
         app = self.app
         app.radio[0].set_value("Add question").run()

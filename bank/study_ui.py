@@ -381,9 +381,11 @@ def study_page(db: sqlite3.Connection, current: list[dict]) -> None:
     matches = [r for r in ranked if query in (r["area"] + " " + r["gap"]).casefold()]
     page = st.number_input("Results page", 1, max(1, (len(matches) + 19) // 20), 1)
     for r in matches[20 * (page - 1) : 20 * page]:
+        # Expander labels parse Markdown images. Keep imported labels in plain text.
+        st.text(r["area"])
         with st.expander(
             ("Supported" if r["evidence"] else "Exploratory")
-            + f" · {r['area']} ({r['field']}) · {r['gap']}"
+            + f" · {r['field']} · {r['gap']}"
         ):
             st.text(r["action"])
             st.text(r["reason"] + " · " + r["error"])

@@ -1,6 +1,8 @@
 """Deterministic local recommendations, scheduling and observational comparisons."""
 
-from collections import Counter
+from collections import Counter, defaultdict
+from graphlib import CycleError, TopologicalSorter
+from heapq import heapify, heappop, heappush
 from datetime import date, datetime, timedelta
 from bank.analytics import (
     FACETS,
@@ -174,6 +176,38 @@ def recommend(
     )
 
 
+def reading_queue(pool: list[tuple], ranked: list[dict]) -> list[str]:
+    """Prioritize eligible readings while placing supported prerequisites first."""
+    order = {entry[-1]: entry for entry in pool}
+    by_area = defaultdict(set)
+    for row in ranked:
+        if row["evidence"]:
+            by_area[norm(row["area"])].update(k for k in row["resources"] if k in order)
+    graph = TopologicalSorter({k: set() for k in order})
+    for row in ranked:
+        if not row["evidence"]:
+            continue
+        for name in row["foundations"]:
+            basics = by_area[norm(name)]
+            for key in by_area[norm(row["area"])] - basics:
+                graph.add(key, *basics)
+    try:
+        graph.prepare()
+    except CycleError:
+        # A single reading can cover multiple levels. Avoid deadlock on conflicting tags.
+        return [entry[-1] for entry in sorted(pool, reverse=True)]
+    ready = [order[k] for k in graph.get_ready()]
+    heapify(ready)
+    sequence = []
+    while ready:
+        key = heappop(ready)[-1]
+        sequence.append(key)
+        graph.done(key)
+        for k in graph.get_ready():
+            heappush(ready, order[k])
+    return sequence[::-1]
+
+
 def schedule(
     day: date,
     settings: dict,
@@ -236,6 +270,7 @@ def schedule(
         if key not in recent:
             pools[2].append((-reading.get(key, 0), -focus(r, settings, day), key))
     queues = [[entry[-1] for entry in sorted(pool, reverse=True)] for pool in pools]
+    queues[2] = reading_queue(pools[2], ranked)
     spent = Counter()
     for t in fixed:
         spent[BUCKET[BLOCKS.index(t["block"])]] += t["minutes"]

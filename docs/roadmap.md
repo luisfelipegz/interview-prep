@@ -63,6 +63,12 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 - Lock pre-help confidence, separate post-review ratings and preserve older attempts. Use the five Study views for evidence review, citation management, prerequisite editing, daily or weekly scheduling and observational comparisons.
 - Validate schema v4 restoration, timed practice launches, weekly regeneration and independent first-exposure comparisons. Future candidates include explicit variation families, taxonomy rename support for concept links and observed duration estimates.
 
+## 5.5. Integrated application validation
+
+- Exercise capture, taxonomy, active sessions across revisions, analytics, recommendations, study plans and intervention comparisons with the synthetic fixtures in tests/test_integrated.py. Keep browser profiles and temporary banks outside Git.
+- Check revision editing, KaTeX, code, reference visibility, pause and reload, grading, scheduling and dashboard navigation in a real browser. Intercept external requests before loading synthetic image probes. Render imported category labels as plain text.
+- Match timed sessions separately. Revisit open responses marked Needs work. Schedule readings for independently supported prerequisites before dependent resources, preserving due reviews and daily limits. Conflicting resource dependencies fall back to priority order.
+
 ## 6. Behavioral and HR workflows
 
 - Reuse one story across two prompts. Save two revisions of a prepared answer, including one using the STAR framework. Recover each version independently.

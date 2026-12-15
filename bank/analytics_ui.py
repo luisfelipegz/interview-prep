@@ -49,7 +49,7 @@ def trends(rows: list, end: date, start: date) -> None:
             "Attempts": m["attempts"],
             "Questions": m["unique"],
             "Median seconds": m["median"],
-            "Timed solves": m["solves"],
+            "Solves with duration": m["solves"],
             "Error count": m["errors"][error],
             "Calibration by confidence": " · ".join(
                 f"{c}/5 → {k}/{n}" for c, (k, n) in m["calibration"].items()
@@ -178,7 +178,7 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
     cols[2].metric("Practice time", duration(m["seconds"]))
     cols[3].metric("Median solve", duration(m["median"]))
     st.caption(
-        f"Time recorded on {m['timed']}/{m['attempts']} attempts · {m['solves']} distinct timed correct solves · "
+        f"Time recorded on {m['timed']}/{m['attempts']} attempts · {m['solves']} distinct correct solves with recorded duration · "
         f"{m['missing']} unscored technical attempts · {m['partial']} partial results. Skips and reveal-only study excluded."
     )
     if m["unknown_help"] or m["missing_confidence"]:

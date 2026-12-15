@@ -77,7 +77,7 @@ def select(rows: list[dict], history: dict, cards: dict, mode: str, filters: dic
 
 
 def weak(a: dict) -> bool:
-    return (a["grade"] in ("Incorrect", "Partial", "Unsure") or a["kind"] == "Unable"
+    return (a["grade"] in ("Incorrect", "Partial", "Unsure", "Needs work") or a["kind"] == "Unable"
             or a["rating"] in ("Again", "Hard") or a["kind"] == "Reveal")
 
 
