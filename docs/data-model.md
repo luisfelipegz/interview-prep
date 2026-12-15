@@ -135,3 +135,8 @@ Opening v1–v3 creates a private safety snapshot before the transactional migra
 - ISO UTC dates identify plans. Each holds a settings snapshot and ordered blocks with objective, reason, minutes, completion and a question or resource UUID. Practice pins the current active revision on launch. Completing a block does not record a practice result or intervention.
 - Activity UUIDs identify the actual date, duration, objective, resource or concept, completion, weaknesses and notes. Changes to activities have no effect on the scheduler.
 - Session items retain pre_confidence and pre_confidence_at when captured. Attempts additionally carry optional post_confidence and post_confidence_at. Both use UTC action times. Earlier confidence remains untouched. A resumed draft with earlier hints cannot retroactively supply a pre-help score. Session minutes is an optional advisory timer target.
+
+
+## Daily workflow compatibility
+
+SQLite remains at v4. Automatic practice saves use the existing session item's answer, why and work fields with an optional UTC draft_saved timestamp. Older sessions remain readable. A save creates no separate attempt, revision, score or FSRS event. Full SQLite backups include private drafts. Question JSON and Markdown omit them.

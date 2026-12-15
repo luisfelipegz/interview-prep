@@ -22,6 +22,11 @@
 - Preserve grading source and exposure before applying filters. Never infer correctness from FSRS or score open responses as binary. Include denominators and mark sparse, missing and incomparable data.
 - Test UTC boundaries, delayed exposure, rubric persistence, difficulty comparisons, synthetic scale and UI behavior. Keep measurement definitions synchronized with tests and implementation.
 
+## Daily workflow checks
+
+- Keep capture validation and provenance rules shared with the full editor. Test the repeated save path and failed saves. A Library launch must never replace an open session.
+- Keep practice autosave local, limited to editable response fields and protected by the expected session state. Recheck the keyed text areas in a real browser after Streamlit upgrades. Never persist responses in browser storage, URLs or logs.
+
 ## Practice safeguards
 
 - Pin question and solution content to the same immutable revision. Never render references before deliberate reveal or comparison. Keep correctness, confidence and FSRS recall independent.

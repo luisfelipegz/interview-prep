@@ -119,7 +119,7 @@ class Practice:
                                           (item["question"], item["revision"])).fetchone()[0])
 
     def start(self, mode: str, filters: dict, limit: int, seed: int | None = None,
-              *, question: str | None = None, minutes: int | None = None) -> str:
+              *, question: str | None = None, revision: int | None = None, minutes: int | None = None) -> str:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             check(not self.session(), "Resume your open session.")
@@ -130,6 +130,8 @@ class Practice:
             history = {a["question"]: a for a in self.attempts() if a["kind"] != "Skip"}
             if question:
                 rows = [r for r in rows if r["id"] == question]
+                check(revision is None or (rows and rows[0]["revision"] == revision),
+                      "Question changed. Review the latest revision first.")
             chosen = select(rows, history, self.cards(), mode, filters, time, random.Random(seed))[:limit]
             check(limit > 0 and chosen, "No matching active questions. Try another mode or filter.")
             queue = [dict(question=r["id"], revision=r["revision"], id=str(uuid4()),
@@ -144,6 +146,22 @@ class Practice:
     def _begin(ref: dict, time: datetime) -> dict:
         return dict(ref, started=time.isoformat(), running=time.isoformat(), seconds=0,
                     hints=[], answer="", why="", work="", submitted=None, revealed=None, kind="")
+
+    def autosave(self, expected: dict, draft: dict) -> dict:
+        """Only update the three response fields of the exact open, running item."""
+        fields = ("answer", "why", "work")
+        check(isinstance(draft, dict) and set(draft) == set(fields)
+              and all(isinstance(draft[k], str) for k in fields), "Invalid draft.")
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            state = self.session(expected["id"])
+            check(state and state == expected and not state["done"]
+                  and state["item"]["running"] and not state["item"]["submitted"],
+                  "Practice changed. Reload before editing.")
+            state["item"].update(draft, draft_saved=self.clock().isoformat())
+            self.db.execute("UPDATE sessions SET state=? WHERE id=?",
+                            (json.dumps(state), state["id"]))
+        return state
 
     def act(self, expected: dict, action: str, **fields: object) -> None:
         with self.db:

@@ -11,7 +11,7 @@ PUBLIC = frozenset(
 .gitignore .streamlit/config.toml .github/workflows/privacy.yml .githooks/pre-commit .githooks/pre-push
 AGENTS.md LICENSE README.md requirements.txt app.py tools/check_privacy.py
 docs/architecture.md docs/data-model.md docs/roadmap.md
-bank/study.py bank/study_ui.py bank/study_store.py tests/test_study.py tests/test_integrated.py
+bank/drafts.py bank/study.py bank/study_ui.py bank/study_store.py tests/test_study.py tests/test_integrated.py
 bank/__init__.py bank/analytics.py bank/analytics_ui.py bank/history.py
 bank/history_review.py bank/history_ui.py bank/ingest.py bank/model.py
 bank/practice.py bank/practice_ui.py bank/storage.py bank/store.py bank/taxonomy.py
@@ -27,7 +27,7 @@ SIGNALS = {
     "credential URL": r"https?://[^\s/]+:[^\s/]+@",
     "local home path": r"(?i)(?:/(?:Users|home)/|[a-z]:[\\/]+Users[\\/]+)[\w.-]+[\\/]",
     "historical identifier": r"CHAT-SEED-\d{3,}",
-    "private document": r"""(?im)^\s*[\[{,]*\s*"(?:conversation_id|current_node|candidate_id|question_candidates|practice_history|historical_reviews|pre_confidence_at|post_confidence_at|study_activities|study_plans)"\s*:""",
+    "private document": r"""(?im)^\s*[\[{,]*\s*"(?:conversation_id|current_node|candidate_id|question_candidates|practice_history|historical_reviews|draft_saved|pre_confidence_at|post_confidence_at|study_activities|study_plans)"\s*:""",
     "record dump": r"""(?im)^\s*[\[{,]*\s*"(?:format|prompt|attempts|mapping)"\s*:\s*(?:"interview-prep.bank"|\[|\{)""",
 }
 

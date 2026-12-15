@@ -69,6 +69,11 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 - Check revision editing, KaTeX, code, reference visibility, pause and reload, grading, scheduling and dashboard navigation in a real browser. Intercept external requests before loading synthetic image probes. Render imported category labels as plain text.
 - Match timed sessions separately. Revisit open responses marked Needs work. Schedule readings for independently supported prerequisites before dependent resources, preserving due reviews and daily limits. Conflicting resource dependencies fall back to priority order.
 
+## 5.6. Daily workflow optimization
+
+- Capture drafts with a prompt, optionally record supported provenance and repeat entry without leaving the editor. Preserve validation failures and clear only successful repeat captures.
+- Start one active question from Library or return to an existing session. Recover private practice drafts after navigation and restart. Verify shortcut behavior and native multiline editing with synthetic browser sessions.
+
 ## 6. Behavioral and HR workflows
 
 - Reuse one story across two prompts. Save two revisions of a prepared answer, including one using the STAR framework. Recover each version independently.

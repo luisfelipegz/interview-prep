@@ -4,6 +4,7 @@ from typing import Callable
 
 import streamlit as st
 
+from bank.drafts import autosave
 from bank.model import companies, status, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 from bank.practice import ERRORS, GRADES, MODES, RATINGS, Practice, hints
 
@@ -101,11 +102,15 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             if st.button("End session and discard unfinished draft", key="end"+key):
                 send("End")
             return
-        st.caption("Save draft before refreshing. Pause excludes time away. Hints count as assistance.")
+        previous = st.session_state.get("draft_base")
+        if not previous or previous["item"]["id"] != key:
+            st.session_state.draft_base = s
+            st.session_state.draft_error = False
+        autosave(s)
         with st.form(key, enter_to_submit=False):
-            answer = st.text_area("Your answer", item["answer"])
-            why = st.text_area("Briefly, why?", item["why"])
-            work = st.text_area("Intermediate work (optional)", item["work"])
+            answer = st.text_area("Your answer", item["answer"], key="answer" + key)
+            why = st.text_area("Briefly, why?", item["why"], key="why" + key)
+            work = st.text_area("Intermediate work (optional)", item["work"], key="work" + key)
             level = item.get("pre_confidence")
             if not item["hints"] and level is None:
                 level = st.selectbox("Confidence before help (1 low to 5 high)", range(1, 6), index=None)
@@ -115,9 +120,13 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                        ("Pause", "Pause"), ("Skip", "Skip"), ("Unable", "Unable to solve"),
                        ("Reveal", "Reveal without attempt")]
             for action, title in actions:
-                if st.form_submit_button(title, type="primary" if action == "Submit" else "secondary",
+                if st.form_submit_button(title, shortcut="Mod+Shift+S" if action == "Save" else None,
+                                         type="primary" if action == "Submit" else "secondary",
                                          disabled=action == "Hint" and len(item["hints"]) >= len(hints(q))):
-                    send(action, pre_confidence=level, answer=answer, why=why, work=work)
+                    service.act(st.session_state.draft_base, action, pre_confidence=level,
+                                answer=answer, why=why, work=work)
+                    del st.session_state.draft_base
+                    st.rerun()
         return
     if not item["revealed"]:
         st.success("Response saved and locked.")

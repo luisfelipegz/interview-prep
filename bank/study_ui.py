@@ -302,7 +302,7 @@ def planner(
                     question=t["question"],
                     minutes=t["minutes"] if settings["timed"] else None,
                 )
-                st.session_state.study_practice = True
+                st.session_state.open_practice = True
                 st.rerun()
     form_id = key + str(hash(str(tasks)))
     with st.form("edit" + form_id):

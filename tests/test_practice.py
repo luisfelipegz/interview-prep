@@ -159,6 +159,54 @@ class PracticeTests(unittest.TestCase):
         imported = extract(json.dumps([dict(self.q, verification="verified")]), True)
         self.assertEqual(status(imported[0]["data"]), "unverified")
 
+    def test_autosave_is_guarded_and_resumable(self) -> None:
+        p = self.p
+        p.start("Mixed", {}, 1, question=self.key, revision=1)
+        original = p.session()
+        fields = dict(answer="$x^2$", why="Synthetic reason", work="def f():\n    return 1")
+        saved = p.autosave(original, fields)
+        with self.assertRaises(ValueError):
+            p.autosave(original, dict(fields, answer="Stale tab"))
+        with self.assertRaises(ValueError):
+            p.autosave(saved, dict(fields, revealed="Injected"))
+        self.reopen()
+        self.assertEqual(self.p.session(), saved)
+        self.assertEqual(saved["item"]["running"], original["item"]["running"])
+        self.assertIsNone(saved["item"]["revealed"])
+        self.assertFalse(self.p.attempts())
+        self.assertFalse(self.p.cards())
+        self.act("Pause")
+        with self.assertRaises(ValueError):
+            self.p.autosave(self.p.session(), fields)
+        self.act("Resume")
+        self.act("Submit")
+        with self.assertRaises(ValueError):
+            self.p.autosave(self.p.session(), fields)
+        self.act("Compare")
+        self.act("Rate", grade="Strong", rating="Good")
+        with self.assertRaises(ValueError):
+            self.p.autosave(saved, fields)
+        self.assertEqual(len(self.p.attempts()), 1)
+        for k, v in fields.items():
+            self.assertEqual(self.p.attempts()[0][k], v)
+
+    def test_library_start_protects_session_and_revision(self) -> None:
+        with self.assertRaises(ValueError):
+            self.p.start("Mixed", {}, 1, question=self.key, revision=2)
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+            app = AppTest.from_file("../app.py", default_timeout=10).run()
+            next(b for b in app.button if b.label == "Practice this question").click().run()
+            self.assertFalse(app.error)
+            before = self.p.session()
+            self.assertEqual(before["item"]["question"], self.key)
+            self.assertEqual(len(before["queue"]), 1)
+            app.radio[0].set_value("Library").run()
+            self.assertNotIn("Secret answer", " ".join(m.value for m in app.markdown))
+            self.assertNotIn("Practice this question", [b.label for b in app.button])
+            next(b for b in app.button if b.label == "Resume practice").click().run()
+            self.assertEqual(self.p.session(), before)
+            self.assertFalse(self.p.attempts())
+
     def test_ui(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()

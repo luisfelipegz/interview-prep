@@ -19,12 +19,12 @@ class Interface(unittest.TestCase):
         app = self.app
         app.radio[0].set_value("Add question").run()
         app.text_area[0].input("Compute $x$\n\n```cpp\nint x;\n```\n![image](https://example.org)")
-        app.selectbox[2].select("Active")
-        app.selectbox[3].select("Textbook")
-        app.button[0].click().run()
+        next(b for b in app.selectbox if b.label == "Status").select("Active")
+        next(b for b in app.selectbox if b.label == "Origin").select("Textbook")
+        next(b for b in app.button if b.label == "Add another source").click().run()
         self.assertEqual(app.text_area[0].value[:7], "Compute")
-        app.selectbox[5].select("Self authored")
-        app.button[1].click().run()
+        [b for b in app.selectbox if b.label == "Origin"][1].select("Self authored")
+        next(b for b in app.button if b.label == "Save question").click().run()
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
         self.assertTrue(app.success)
@@ -32,7 +32,7 @@ class Interface(unittest.TestCase):
         self.assertIn("!\u2063[", app.markdown[0].value)
         app.button[0].click().run()
         app.text_area[0].input("Changed")
-        app.button[-1].click().run()
+        next(b for b in app.button if b.label == "Save question").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.markdown[0].value, "Changed")
         app.radio[0].set_value("Data").run()
@@ -45,11 +45,11 @@ class Interface(unittest.TestCase):
         for prompt in ("First synthetic draft", "Second synthetic draft"):
             app.radio[0].set_value("Add question").run()
             app.text_area[0].input(prompt)
-            app.button[-1].click().run()
+            next(b for b in app.button if b.label == "Save question").click().run()
             self.assertEqual(app.markdown[0].value, prompt)
         app.button[0].click().run()
         app.text_area[0].input("Updated second draft")
-        app.button[-1].click().run()
+        next(b for b in app.button if b.label == "Save question").click().run()
         self.assertEqual(app.markdown[0].value, "Updated second draft")
         revision = next(x for x in app.selectbox if x.label == "Revision history")
         revision.select(1).run()
@@ -60,16 +60,40 @@ class Interface(unittest.TestCase):
         app = self.app
         app.radio[0].set_value("Add question").run()
         app.text_area[0].input("Synthetic draft")
-        app.selectbox[2].select("Active")
-        app.button[-1].click().run()
+        next(b for b in app.selectbox if b.label == "Status").select("Active")
+        next(b for b in app.button if b.label == "Save question").click().run()
         self.assertIn("require a source", app.error[0].value)
-        app.selectbox[2].select("Draft")
-        app.button[-1].click().run()
+        next(b for b in app.selectbox if b.label == "Status").select("Draft")
+        next(b for b in app.button if b.label == "Save question").click().run()
         self.assertTrue(app.success)
         app.radio[0].set_value("Add question").run()
         app.text_area[0].input("Synthetic draft")
-        app.button[-1].click().run()
+        next(b for b in app.button if b.label == "Save question").click().run()
         self.assertIn("Duplicate", app.error[0].value)
+
+    def test_capture_next_preserves_errors_and_clears_success(self) -> None:
+        app = self.app
+        app.radio[0].set_value("Add question").run()
+        def another() -> None:
+            next(b for b in app.button if b.label == "Save & add another").click().run()
+            self.assertFalse(app.exception)
+
+        another()
+        self.assertIn("question", app.error[0].value)
+        app.text_area[0].input("Synthetic $x^2$")
+        next(b for b in app.selectbox if b.label == "Status").select("Active")
+        another()
+        self.assertIn("source", app.error[0].value)
+        self.assertEqual(app.text_area[0].value, "Synthetic $x^2$")
+        next(b for b in app.selectbox if b.label == "Origin").select("Textbook")
+        another()
+        self.assertTrue(app.success)
+        self.assertEqual(app.text_area[0].value, "")
+        self.assertIsNone(next(b for b in app.selectbox if b.label == "Origin").value)
+        app.text_area[0].input("Synthetic $x^2$")
+        another()
+        self.assertIn("Duplicate", app.error[0].value)
+        self.assertEqual(app.text_area[0].value, "Synthetic $x^2$")
 
     def test_review(self) -> None:
         app = self.app
@@ -102,7 +126,7 @@ class Interface(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertTrue(app.success)
         app.radio[0].set_value("Add question").run()
-        self.assertIn("Experimental design", app.multiselect[0].options)
+        self.assertIn("Experimental design", next(b for b in app.multiselect if b.label == "Topics").options)
 
     def test_resolve_in_batch_duplicate(self) -> None:
         app = self.app

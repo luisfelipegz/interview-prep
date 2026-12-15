@@ -2,6 +2,7 @@
 import json
 import sqlite3
 from typing import Callable
+from uuid import uuid4
 
 import streamlit as st
 
@@ -82,20 +83,35 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
         return list(dict.fromkeys(names + [v for v in selected if v]))
     # Keep defaults stable while editing, even if another tab saves changes.
     prefix = item["id"] if item else previous["id"] if previous else "new"
-    st.caption("Enter a prompt to save a draft. Type new labels directly in the selectors. Active questions need a source.")
+    quick = previous is None and item is None
+    if quick:
+        prefix = st.session_state.setdefault("capture_id", str(uuid4()))
+        st.subheader("Quick capture")
+        st.caption("Paste a prompt to save a draft. For practice, choose Active and add an origin.")
+    else:
+        st.caption("Type new labels directly in the selectors. Active questions need a source.")
     with st.form("form-" + prefix, enter_to_submit=False):
         data = dict(q, sources=[])
         data["prompt"] = st.text_area("Question", q["prompt"], height=145,
                                       placeholder="Write a prompt using Markdown, $math$ or fenced code.")
-        title = st.text_input("Title (optional)", q["title"])
+        if quick:
+            status_col, origin_col, company_col = st.columns(3)
+            evidence = st.empty()
+            feedback = st.empty()
+            actions = st.container(horizontal=True)
+            metadata = st.expander("Title and categories")
+        else:
+            metadata = st.container()
+        title = metadata.text_input("Title (optional)", q["title"])
         data["title"] = title.strip() or data["prompt"].strip().split("\n")[0][:90]
-        cols = st.columns(3)
+        cols = metadata.columns(3)
         for i, k in enumerate(("type", "difficulty", "status", "topics", "skills", "tracks")):
             choices = choices_for(k)
             if k in FACETS:
                 data[k] = cols[i % 3].multiselect(label(k), choices, q[k], accept_new_options=True)
             else:
-                data[k] = cols[i % 3].selectbox(label(k), choices,
+                column = status_col if quick and k == "status" else cols[i % 3]
+                data[k] = column.selectbox(label(k), choices,
                           index=choices.index(q[k]) if q[k] else None,
                           accept_new_options=k != "status") or ""
         with st.expander("More categories and interview details"):
@@ -113,16 +129,17 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
         count = st.session_state.get(prefix, max(1, len(q["sources"])))
         for i in range(count):
             s = q["sources"][i] if i < len(q["sources"]) else {}
-            with st.expander(f"Source {i+1} · optional"):
+            first = quick and i == 0
+            with st.expander("Source details and verification" if first else f"Source {i+1} · optional"):
                 left, right = st.columns(2)
-                origin = left.selectbox("Origin", ORIGINS, index=ORIGINS.index(s["origin"])
+                origin = (origin_col if first else left).selectbox("Origin", ORIGINS, index=ORIGINS.index(s["origin"])
                                         if s else None, key=f"{prefix}-{i}-origin")
                 confidence = right.selectbox("Evidence confidence", CONFIDENCE,
                     index=CONFIDENCE.index(s.get("confidence", "Unknown")), key=f"{prefix}-{i}-conf")
-                reference = st.text_input("Reference, book locator or interview evidence",
+                reference = (evidence if first else st).text_input("Reference, book locator or interview evidence",
                                            s.get("reference", ""), key=f"{prefix}-{i}-ref")
                 url = st.text_input("Source URL", s.get("url", ""), key=f"{prefix}-{i}-url")
-                names = st.multiselect("Companies supported by this evidence",
+                names = (company_col if first else st).multiselect("Companies supported by this evidence",
                     list(dict.fromkeys(options(rows, "companies") + s.get("companies", []))),
                     s.get("companies", []), accept_new_options=True, key=f"{prefix}-{i}-names")
                 reviewed = st.checkbox("Evidence reviewed", s.get("reviewed", False),
@@ -143,11 +160,22 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
             if status(data) == "missing":
                 data["verification"] = "missing"
         more = st.form_submit_button("Add another source")
-        save = st.form_submit_button("Apply edits" if item else "Save question", type="primary")
+        if quick:
+            save = actions.form_submit_button("Save question", type="primary", shortcut="Mod+Enter")
+            again = actions.form_submit_button("Save & add another", shortcut="Mod+Shift+Enter")
+        else:
+            save = st.form_submit_button("Apply edits" if item else "Save question", type="primary")
+            again = False
     if more:
         st.session_state[prefix] = count + 1
         st.rerun()
-    if save:
+    if save or again:
+        if quick and not data["prompt"].strip():
+            feedback.error("Paste or type a question before saving.")
+            return
+        if quick and any(not source["origin"] for source in data["sources"]):
+            feedback.error("Choose an origin for each source. Company claims also need a reference.")
+            return
         if item:
             validate(data)
             item["data"] = vocab.resolve(data)
@@ -156,7 +184,18 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                 return
             del st.session_state["edit_item"]
             st.rerun()
-        key = bank.save(data, previous)
+        try:
+            key = bank.save(data, previous)
+        except ValidationError as exc:
+            if not quick:
+                raise
+            feedback.error(str(exc))
+            return
+        if again:
+            st.session_state.pop(prefix, None)
+            st.session_state.capture_id = str(uuid4())
+            st.session_state.message = "Saved · enter the next question."
+            st.rerun()
         st.session_state["saved_question"] = key
         reset(f"Saved · {key[:8]}")
 
@@ -364,12 +403,14 @@ def main(bank: Bank) -> None:
     st.title("Interview Prep")
     if message := st.session_state.pop("message", ""):
         st.success(message)
-    if st.session_state.pop("study_practice", False):
+    if st.session_state.pop("open_practice", False):
         st.session_state.workspace = "Practice"
     if "workspace" not in st.session_state:
         st.session_state.workspace = "Practice" if Practice(bank.db).session() else "Library"
     page = st.sidebar.radio("Workspace", ["Library", "Practice", "Analytics", "Study", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
                             key="workspace")
+    if page != "Practice":
+        st.session_state.pop("draft_base", None)
     rows = bank.rows()
     if page == "Study":
         study_page(bank.db, current(rows))
@@ -415,9 +456,27 @@ def main(bank: Bank) -> None:
         historical_revision = number != found[key]["revision"]
         if historical_revision:
             st.info("Viewing an earlier revision. Select the latest revision to edit.")
-        if st.button("Edit question", disabled=historical_revision):
+        controls = st.container(horizontal=True)
+        if controls.button("Edit question", disabled=historical_revision):
             st.session_state.update(editing=found[key], baseline=rows)
             st.rerun()
+        service = Practice(bank.db)
+        pending = service.session()
+        if pending:
+            if controls.button("Resume practice"):
+                st.session_state.open_practice = True
+                st.rerun()
+            st.caption("Finish or end your open session before starting another question.")
+        elif controls.button("Practice this question", type="primary",
+                             disabled=historical_revision or selected["data"]["status"] != "Active",
+                             help="Practice the latest active revision. Activate drafts by editing and adding a source."):
+            service.start("Mixed", {}, 1, question=key, revision=number)
+            st.session_state.open_practice = True
+            st.rerun()
+        if pending and pending["item"]["question"] == key and not pending["item"]["revealed"]:
+            st.caption("Hints and references are hidden while you work on this question.")
+            render(selected["data"]["prompt"])
+            return
         show(selected)
         q = selected["data"]
         if q.get("originals"):
