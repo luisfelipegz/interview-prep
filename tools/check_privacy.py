@@ -9,7 +9,7 @@ import sys
 PUBLIC = frozenset(
     """
 .gitignore .streamlit/config.toml .github/workflows/privacy.yml .githooks/pre-commit .githooks/pre-push
-AGENTS.md README.md requirements.txt app.py tools/check_privacy.py
+AGENTS.md LICENSE README.md requirements.txt app.py tools/check_privacy.py
 docs/architecture.md docs/data-model.md docs/roadmap.md
 bank/__init__.py bank/analytics.py bank/analytics_ui.py bank/history.py
 bank/history_review.py bank/history_ui.py bank/ingest.py bank/model.py

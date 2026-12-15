@@ -2,7 +2,11 @@
 
 A local-first question bank, practice and analytics app for technical, research, behavioral and HR interviews. Bring your own material. An empty bank is a supported starting point.
 
-**Public software, private content.** This repository contains application code, migrations, documentation, safeguards and synthetic tests. Your questions, answers, stories, source excerpts, uploads, study material, practice history, reports and backups belong in private storage outside Git. The app does not require a GitHub login, a preloaded database, personal files or API keys. The project is publicly readable. An open-source license has not yet been approved.
+**Public software, private content.** This repository contains application code, migrations, documentation, safeguards and synthetic tests. Your questions, answers, stories, source excerpts, uploads, study material, practice history, reports and backups belong in private storage outside Git. The app does not require a GitHub login, a preloaded database, personal files or API keys. Each installation starts with its own empty local question bank.
+
+## License and content rights
+
+The [MIT License](LICENSE) covers the public Interview Prep software and accompanying project documentation. User-provided questions and other private data are outside the software distribution and license. Creating, importing or exporting content grants no rights under this license to confidential assessment questions, interview notes or third-party materials. Their original terms and confidentiality obligations continue to apply.
 
 ## Install and launch
 
