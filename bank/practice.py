@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 from fsrs import Card, Rating, Scheduler
 
-from bank.model import check, matches
+from bank.model import check, matches, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 
 MODES = ("Mixed", "Due", "Random", "Unseen", "Missed / weak")
 ERRORS = ("Conceptual", "Method recognition", "Algebra/arithmetic", "Coding",
@@ -97,6 +97,10 @@ class Practice:
 
     def completed(self) -> list[str]:
         return [k for k, in self.db.execute("SELECT id FROM sessions WHERE done=1 ORDER BY rowid DESC")]
+
+    def session_labels(self) -> dict[str, str]:
+        return {key: f"{started[:19]} · {key[:6]}" for key, started in self.db.execute(
+            "SELECT id,json_extract(state,'$.started') FROM sessions WHERE done=1 ORDER BY rowid DESC")}
 
     def attempts(self, sid: str | None = None) -> list[dict]:
         return [json.loads(p) for p, in self.db.execute(
@@ -187,11 +191,17 @@ class Practice:
 
     def _finish(self, s: dict, time: datetime, grade: str | None = None, confidence: int | None = None,
                 errors: tuple = (), assisted: bool = False, rating: str | None = None,
-                transfer: bool = False) -> None:
+                transfer: bool = False, rubric: dict | None = None) -> None:
         item = s["item"]
         attempted = item["kind"] in ("Submit", "Unable")
+        open_response = behavioral(self.question(item))
+        rubric = rubric or {}
+        check(isinstance(rubric, dict) and (not rubric or (attempted and open_response))
+              and all(k in RUBRIC_DIMENSIONS and type(v) is int and 1 <= v <= 5
+                      for k, v in rubric.items()), "Rubric dimensions must be rated 1–5.")
         if attempted:
-            check(grade in GRADES and confidence in range(1, 6) and rating in RATINGS,
+            valid_grade = grade in (*GRADES, *RUBRIC_FIT, None) if open_response else grade in GRADES
+            check(valid_grade and confidence in range(1, 6) and rating in RATINGS,
                   "Select correctness, confidence and recall separately.")
             check(all(e in ERRORS for e in errors), "Invalid error category.")
         else:
@@ -200,6 +210,7 @@ class Practice:
                  ended=time.isoformat(), grade=grade, confidence=confidence, errors=list(errors),
                  assisted=bool(item["hints"] or assisted), independent=bool(item["kind"] == "Submit"
                  and not item["hints"] and not assisted), rating=rating)
+        a.update(grading="self", rubric_scores=rubric, open_response=open_response)
         if transfer:
             a["cohort"] = "Transfer"
         self.db.execute("INSERT INTO attempts VALUES(?,?,?,?,?)",
@@ -227,7 +238,7 @@ class Practice:
                 grades[a["cohort"]][a["grade"]] += 1
             if weak(a):
                 topics.update(self.question(a)["topics"])
-        return dict(attempted=sum(bool(a["grade"]) for a in records),
+        return dict(attempted=sum(a["kind"] in ("Submit", "Unable") for a in records),
                     skipped=sum(a["kind"] == "Skip" for a in records),
                     revealed=sum(bool(a["revealed"]) for a in records),
                     seconds=round(sum(a["seconds"] for a in records)),

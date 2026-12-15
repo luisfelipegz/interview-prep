@@ -43,7 +43,7 @@ A variation retains a parent link, its own prompt, solution and generation sourc
 | Record | Fields and relationships |
 | --- | --- |
 | Session and SessionItem | Start, end, mode, filters, seed, ordered revision IDs and presentation state. Persist a partially completed session across reruns. |
-| Attempt | Unique submission ID, session item, start and finish times, active seconds, outcome, confidence before reveal, hint count, solution reveal time, independent completion, recall rating, optional response and rubric scores. Record skipped and abandoned items separately. |
+| Attempt | Unique submission ID, session item, start and finish times, active seconds, outcome, confidence after comparison, hint count, solution reveal time, independent completion, recall rating, optional response and rubric scores. Record skipped and abandoned items separately. |
 | AttemptError | Attempt, error category and optional private explanation. Multiple errors may apply. |
 | ReviewEvent and ReviewState | Append-only rating event linked to an attempt, review time, scheduler version and configuration. Rebuildable per-question state includes next due time and scheduler parameters. Reset scheduling explicitly after a major content change. |
 | Resource | Kind (book, chapter, lecture, article, exercise), title, citation or URL, locator, parent resource and linked terms or questions. |
@@ -52,13 +52,38 @@ A variation retains a parent link, its own prompt, solution and generation sourc
 
 Keep attempts as the source of truth. Derive summaries from the revision shown at the time. Distinguish correctness from recall rating and confidence. An independent solution requires completion before any hint or solution reveal and a declaration of no outside help.
 
-## Measurement rules proposed for validation
+## Milestone 4 measurement rules
 
-- Show correct over scored attempts, with partial outcomes visible separately and counted outside the numerator. Exclude skips, missing scores and rubric-only responses. Report median active solve time with the number timed.
-- Split first-ever question attempts from repeats. Also group by variation family to distinguish new material from familiar prompts. Use one first encounter per family for weakness rankings. A question with several terms contributes once per term and once globally.
-- Start with counts only below five distinct scored families per group. This provisional threshold limits ranking noise and does not imply statistical significance. Show sample sizes, date windows, confidence, hint use, independence and error counts alongside trends.
-- Define delayed retention initially as the first scored repeat at least 30 days after an initial correct response without intervening exposure. Restart the waiting period after intervening exposure. Show eligible and observed counts separately. Missing follow-up remains unknown.
-- Compare pre-study and post-study windows with matching topics and difficulty. Separate unseen families from reviews. Sparse comparisons remain unranked. Avoid causal claims.
+Analytics uses schema v3 without changing existing rows. New attempt payloads add grading (self), open_response (boolean) and rubric_scores (a sparse map). Without a grading field, prior practice is self-assessed. Only an explicit objective label enters the objective view. Unknown sources are excluded and flagged. No FSRS rating, conversation statement, error label or reference verification can supply a correctness grade.
+
+### Observation and denominators
+
+- One attempt is a finalized Submit or Unable event. Count attempts and distinct question UUIDs separately. Skip and Reveal are excluded from counts, time and grades. The session timer excludes explicit pauses. Missing, negative or nonfinite durations are omitted, not set to zero. Total time sums all eligible recorded seconds. Median solve time uses the latest timed correct attempt per UUID.
+- Use the pinned revision for metadata, including approved company evidence. Dates refer to the UTC completion timestamp, inclusive on both calendar dates. Invalid dates are counted outside the dated report. Exposure classification uses full insertion history before filtering. A reveal counts as prior exposure. Skips do not. First means no previous non-skipped exposure, Repeat means previously exposed and Transfer is an explicit user designation. Transfer has its own row even when it occurs on a first encounter.
+- For technical performance, Correct is success. Incorrect and Partial are misses. Unsure, absent grades and open responses are unscored. For each rate, select eligible rows first and keep the latest scored observation per UUID. A UUID can contribute to several measures or tag groups, once within each. There is no inferred concept-family identity across distinct UUIDs.
+- Independent success rate is correct over scored unassisted attempts after deduplication. Assisted success rate is the equivalent within assisted attempts. Recorded hints or declared help imply assisted. An Unable result remains in its corresponding support group so unsuccessful efforts do not disappear. Unknown assistance is excluded from both rates. Different groups can contain the same question. Rates do not sum to 100%.
+- A delayed observation is a scored repeat at least 30 full days after the immediately preceding non-skipped exposure, which must be correct and from the same grading source. An intervening reveal or miss breaks eligibility. Use the latest qualifying observation per UUID. Missing follow-up contributes neither success nor failure.
+- Calibration groups the latest scored confidence pair per UUID by level 1–5 and reports observed correctness. Confidence is recorded after reference review. These levels are not probabilities. Recurring errors count distinct UUIDs with the error on their latest attempt. Multiple errors may apply and absence of a label does not prove error-free work.
+- Behavioral, HR, their common English variants and questions with a nonempty rubric are open responses. No binary grade enters these metrics. Use latest available user score per UUID for each dimension. Show medians, observed counts and low (1–2) and high (4–5) counts. A communication rehearsal suggestion needs at least five ratings and two low scores on distinct questions. Missing scores are never imputed.
+
+### Intervals, trends and comparability
+
+Show counts without percentage estimates for n below five. Otherwise use the descriptive 95% Wilson score interval with z = 1.96. Five is a conservative display rule, not a significance test. Repeated learners, correlated skills, self-selection and grading bias limit inference.
+
+Trend periods are UTC calendar days, weeks starting Monday or calendar months with activity. For trailing windows use the last observed date in each period and the preceding N−1 days inside the filter range. Rolling windows overlap. Each recomputes denominators and deduplication. Changes in sample composition can move rates even with identical underlying ability.
+
+Compare equal-length halves of the selected range, excluding a middle day if odd. In each half take the latest unassisted scored attempt per UUID. Form common groups by known difficulty, topic set, question type, practice mode, exposure class and grading source. Weight each group's accuracy by the smaller of its two counts and divide by the sum of weights. Withhold estimates when shared weight is below five. Show unadjusted counts, overlap, dates and warnings. Matching is by strata, not identical problem content. These comparisons cannot attribute causes to a study intervention.
+
+### Reinforcement priority
+
+For each subject/topic, subtopic, skill, technique, type and track, take the latest scored non-transfer outcome per UUID. Rank only when n ≥ 5 and at least two distinct questions were missed. A topic is the current subject-level taxonomy. The model has no separate subject hierarchy.
+
+Priority points = 100 × lower Wilson bound for misses/n × (0.5 + 0.5 × recency) × difficulty × preparation × (1 + 0.25 × recurring share + 0.25 × delayed share) × target.
+
+- Recency averages 2 raised to minus the age in days divided by 30 over misses, measured at the filter end.
+- Difficulty averages 1.2 for Easy, 0.8 for Hard and 1 otherwise over misses. Preparation averages 1.25 for High, 0.8 for Low and 1 otherwise. These are heuristics, not calibrated probabilities.
+- Recurring share is the most frequent error count divided by misses if it occurred at least twice, otherwise zero. Delayed share is the fraction of misses satisfying the delayed-repeat rule. The target factor is 1.25 if any missed question's saved target contains the supplied nonempty text ignoring case, otherwise 1.
+- Inspect the miss interval, recency, assistance, recurring errors and question titles. The most frequent recurring error determines the suggested exercise category. No recurring label defaults to guided practice. A single mistake never qualifies an area. Rankings can reflect different difficulty mixes and overlapping groups.
 
 ## Portable formats and future skill exchange
 

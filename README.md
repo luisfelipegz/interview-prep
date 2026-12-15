@@ -1,6 +1,6 @@
 # Interview Prep
 
-A local question bank for technical, research, behavioral and HR interviews. Milestone 3 adds untimed practice, reference solutions and local FSRS scheduling. Milestone 3.5 adds private, approval-based historical conversation recovery.
+A local question bank for technical, research, behavioral and HR interviews. Milestone 3 adds untimed practice, reference solutions and local FSRS scheduling. Milestone 3.5 adds approval-based historical recovery. Milestone 4 adds performance analytics and weakness identification.
 
 ## Launch
 
@@ -18,6 +18,18 @@ For a fresh checkout, use Python 3.13 (tested on macOS) and install once before 
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
+
+## Performance analytics
+
+Choose **Analytics** in the sidebar. Set the inclusive UTC dates and choose a grading source. Expand **Filter practice and questions** to narrow by topic, subtopic, skill, technique, type, track, reviewed company, difficulty, mode, exposure or assistance. Selected values within a field are alternatives. Different fields must all match. Select a single grading source at a time. Existing practice assessments are self-reports. The objective view is reserved for explicitly identified grades and may be empty.
+
+- **Performance** shows completed attempts, distinct questions, recorded practice time and median successful solve time. The table separates first exposure, repeat, transfer, independent and assisted results. Each row uses the latest eligible score per question. Groups below five show counts only. Confidence is an ordinal self-rating collected after review.
+- **Weaknesses** requires five scored questions and at least two misses in an area. Inspect the evidence and related questions before drawing conclusions. For a specific upcoming interview, enter part of the target saved on relevant questions. High, Medium and Low preparation priorities influence ranking. Other values use neutral weight.
+- **Trends** shows daily, Monday-based weekly or monthly results. Choose a trailing 7, 28 or 90 day window to smooth sparse history. Check the matching and coverage warnings before comparing periods.
+- **Behavioral & HR** summarizes optional self-ratings. After reviewing a response in Practice, rate any applicable dimensions from 1 to 5. The confidence dimension concerns presentation. The standard confidence field concerns your own assessment. Earlier responses without rubric scores stay unrated.
+- **Current FSRS workload** shows active cards by due date. This live view uses question filters only. The historical date range does not rewind the scheduler.
+
+The [measurement definitions](docs/data-model.md) cover exclusions, missing values, uncertainty and the ranking formula. No additional packages, database migration, external grading, export processing or setup are required.
 
 ## Historical ChatGPT recovery
 

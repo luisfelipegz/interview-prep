@@ -14,6 +14,7 @@ from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary, values
 from bank.model import validate, status, VERIFICATION
 from bank.practice import Practice
+from bank.analytics_ui import dashboard
 from bank.history_ui import historical
 from bank.practice_ui import practice, reference
 
@@ -360,11 +361,13 @@ def main(bank: Bank) -> None:
         st.success(message)
     if "workspace" not in st.session_state:
         st.session_state.workspace = "Practice" if Practice(bank.db).session() else "Library"
-    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
+    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Analytics", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
                             key="workspace")
     rows = bank.rows()
     if page == "Practice":
         practice(Practice(bank.db), current(rows), render)
+    elif page == "Analytics":
+        dashboard(bank, current(rows))
     elif page == "Historical recovery":
         historical(bank, rows, edit)
     elif page == "Bulk import":

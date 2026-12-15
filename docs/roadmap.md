@@ -46,11 +46,13 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 - Resume private reviews across restarts. Verify pending drafts cannot be committed, rejected text never reaches the bank and stale reviews require new approvals.
 - Check an injected audit failure rolls back revisions. Confirm receipts distinguish outcomes and unresolved evidence. Live personal imports remain user-initiated.
 
-## 4. Analytics and weak-topic practice
+## 4. Performance analytics and weakness identification (implemented)
 
-- Compare a hand-calculated fixture with dashboard totals for accuracy, time, confidence, hints, independent solves, errors, topic and technique. Check first attempts, repeats and time trends separately.
-- Test delayed review boundaries, missing observations, unscored answers and overlapping tags. Repeating one item 50 times must leave the distinct-family count at one.
-- Confirm sparse groups show counts without rankings. Build a weak-topic session from eligible groups, explain its selection, and offer broader practice when evidence is insufficient.
+- Validate attempt counts, timing, deduplication, calibration and delayed recall against synthetic fixtures. Verify date boundaries, historical metadata and assistance filters.
+- Check daily, weekly, monthly and rolling trends. Withhold comparisons without enough shared difficulty and exposure coverage. Keep live workload separate from historical observations.
+- Rank eligible groups with at least five distinct scores and two misses. Explain uncertainty, repeated errors, recency, priorities, delayed misses and target weighting. Link evidence to question IDs and titles.
+- Preserve open response self-ratings in backups and exclude them from accuracy. Check empty, sparse and mixed histories and exercise 20,000 attempts across 2,000 synthetic questions.
+- Future refinements include explicit variation families and weak-area session launch. Neither is assumed by the current analytics.
 
 ## 5. Resources and adaptive study
 

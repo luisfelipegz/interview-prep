@@ -3,7 +3,7 @@ from typing import Callable
 
 import streamlit as st
 
-from bank.model import companies, status
+from bank.model import companies, status, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 from bank.practice import ERRORS, GRADES, MODES, RATINGS, Practice, hints
 
 FILTERS = dict(topics="Topic", skills="Skill", tracks="Career track", techniques="Technique",
@@ -30,7 +30,7 @@ def report(service: Practice, sid: str) -> None:
     st.subheader("Session summary")
     st.write(" · ".join(f"{key.title()} {result[key]}" for key in
                         ("attempted", "revealed", "skipped", "hints", "seconds")))
-    st.caption("Reveals include comparisons. Self-assessment only. Small samples and repeats cannot establish mastery.")
+    st.caption("Reveals include comparisons. Self-assessment only. Open-ended labels describe rubric fit. Small samples and repeats cannot establish mastery.")
     for group, counts in result["grades"].items():
         st.text(f"{group} · {sum(counts.values())} rated · " +
                 " · ".join(f"{k} {n}" for k, n in counts.items()))
@@ -61,10 +61,9 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         if st.button("Start practice", type="primary"):
             service.start(mode, filters, limit)
             st.rerun()
-        completed = service.completed()
-        if completed:
-            sid = st.selectbox("Past sessions", completed,
-                               format_func=lambda k: service.session(k)["started"][:19] + " · " + k[:6])
+        labels = service.session_labels()
+        if labels:
+            sid = st.selectbox("Past sessions", list(labels), format_func=labels.get)
             report(service, sid)
         return
 
@@ -124,13 +123,22 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         return
     with st.form("rate"+key, enter_to_submit=False):
         st.caption("Self-assessment only. Use rubric fit for open-ended responses. Recall controls scheduling separately.")
-        grade = st.selectbox("Self-rated correctness", GRADES, index=None)
+        open_response = behavioral(q)
+        grade = (st.selectbox("Overall rubric fit (optional)", RUBRIC_FIT, index=None)
+                 if open_response else st.selectbox("Self-rated correctness", GRADES, index=None))
         confidence = st.selectbox("Confidence (1 low to 5 high)", range(1, 6), index=None)
         errors = st.multiselect("Errors", ERRORS)
         assisted = st.checkbox("I used outside help or other hints")
         transfer = st.checkbox("This was a transfer or variation exercise")
         rating = st.selectbox("FSRS recall", RATINGS, index=None,
                               help="Again = forgot, Hard = effortful, Good = recalled, Easy = effortless.")
+        scores = {}
+        if open_response:
+            st.caption("Optional self-ratings · 1 needs work, 5 strong. Leave unobserved dimensions blank.")
+            for dimension in RUBRIC_DIMENSIONS:
+                score = st.selectbox("Rubric · " + dimension, range(1, 6), index=None)
+                if score is not None:
+                    scores[dimension] = score
         if st.form_submit_button("Record self-assessment", type="primary"):
             send("Rate", grade=grade, confidence=confidence, errors=errors,
-                 assisted=assisted, transfer=transfer, rating=rating)
+                 assisted=assisted, transfer=transfer, rating=rating, rubric=scores)

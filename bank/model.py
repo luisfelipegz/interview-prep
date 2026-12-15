@@ -101,3 +101,14 @@ def markdown(rows: list[dict]) -> str:
                           "Reviewed" if s["reviewed"] else "Unreviewed", *s["companies"]]),
                           s["reference"], s["url"]])
     return "\n\n".join(parts)
+
+RUBRIC_DIMENSIONS = ("Structure", "Clarity", "Specificity", "Relevance",
+                     "Evidence and examples", "Conciseness", "Confidence")
+RUBRIC_FIT = ("Strong", "Partial", "Needs work", "Unsure")
+
+
+def behavioral(q: dict) -> bool:
+    """The response format belongs to the presented revision."""
+    return q.get("type", "").strip().casefold() in {
+        "behavioral", "behavioural", "hr", "human resources", "behavioral interview", "hr interview"
+    } or bool(q.get("rubric", "").strip())

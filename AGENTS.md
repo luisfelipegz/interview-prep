@@ -2,12 +2,18 @@
 
 ## Scope and workflow
 
-- Milestone 3.5 adds local historical recovery with explicit approval. Follow [the roadmap](docs/roadmap.md). Keep capture quick and categories editable. Defer broad analytics and AI.
+- Milestone 4 adds local performance analytics and rubric self-evaluations. Follow [the roadmap](docs/roadmap.md). Keep capture quick and categories editable. Defer adaptive study planning and AI.
 - SQLite owns the bank. Preserve immutable revisions, evidence, stable identifiers and lossless private JSON round trips. Markdown notes are draft input. Markdown exports are reading copies. Test rollback and recovery before changing storage.
 - Propose a plan before nontrivial changes. Explain significant decisions, trade-offs, and departures from [the architecture](docs/architecture.md).
 - Keep changes small and focused. Ask before adding major dependencies. Prefer maintained libraries for established algorithms.
 - Keep Job Scout independent. Do not access its files, modify it, or connect the applications under this plan.
 - For future milestones, make meaningful commits as features are completed. After validation and a privacy review, push main only to the verified private GitHub repository luisfelipegz/interview-prep via origin. Stop if ownership or visibility cannot be verified. Never publish publicly or include personal databases, practice records, historical archives or chat exports.
+
+## Analytics safeguards
+
+- Keep calculations independent of Streamlit. Derive history from immutable attempts and pinned revisions. Do not write generated metrics into the bank or Git.
+- Preserve grading source and exposure before applying filters. Never infer correctness from FSRS or score open responses as binary. Include denominators and mark sparse, missing and incomparable data.
+- Test UTC boundaries, delayed exposure, rubric persistence, difficulty comparisons, synthetic scale and UI behavior. Keep measurement definitions synchronized with tests and implementation.
 
 ## Practice safeguards
 
