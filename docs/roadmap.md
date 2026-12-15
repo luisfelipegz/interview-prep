@@ -54,11 +54,14 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 - Preserve open response self-ratings in backups and exclude them from accuracy. Check empty, sparse and mixed histories and exercise 20,000 attempts across 2,000 synthetic questions.
 - Future refinements include explicit variation families and weak-area session launch. Neither is assumed by the current analytics.
 
-## 5. Resources and adaptive study
+## 5. Resources and adaptive study (implemented)
 
 - Link books, chapters, lectures, articles and exercises to skills. For a known weakness, suggest a relevant resource and a fresh problem with the reason for each choice.
 - Generate an editable weekly plan within a chosen time budget. Handle missing resources and sparse results without fabricating readings or weaknesses.
 - Record completed actions and compare later performance with a prior window. Show sample sizes and separate unfamiliar material from repeats. Mark insufficient evidence explicitly.
+
+- Lock pre-help confidence, separate post-review ratings and preserve older attempts. Use the five Study views for evidence review, citation management, prerequisite editing, daily or weekly scheduling and observational comparisons.
+- Validate schema v4 restoration, timed practice launches, weekly regeneration and independent first-exposure comparisons. Future candidates include explicit variation families, taxonomy rename support for concept links and observed duration estimates.
 
 ## 6. Behavioral and HR workflows
 
@@ -79,4 +82,4 @@ After the text workflows are stable, evaluate screenshot and document parsing ag
 - Audit available Git objects and remote refs, public artifacts and configuration. Stop and report suspected historical exposure without rewriting history.
 - Require a fresh checkout to launch with an empty private bank. Verify cross-platform path selection, unsafe directory rejection, safe backups and review storage, no telemetry by default and synthetic test isolation.
 - Verify forced staging, binary disguises and prohibited paths fail offline checks. Exercise the full regression suite in a fresh environment.
-- Obtain owner approval before publishing audited changes. License selection is separate. Future work must preserve the same boundary for reference resources, study plans, model inputs and derived analytics.
+- Obtain owner approval before publishing audited changes. The public software is MIT licensed. Future work must preserve the same boundary for reference resources, study plans, model inputs and derived analytics.

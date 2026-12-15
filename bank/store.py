@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from bank.model import check, validate
 from bank.storage import database_path, private_directory
 from bank.taxonomy import Vocabulary
+from bank import study_store
 from bank.practice import SCHEMA, TABLES, validate_practice
 
 
@@ -94,10 +95,10 @@ class Bank:
         self.db.execute("PRAGMA trusted_schema=OFF")
         self.db.execute("PRAGMA foreign_keys=ON")
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
-        check(version in (0, 1, 2, 3), "Unsupported database version.")
-        if version == 3:
+        check(version in (0, 1, 2, 3, 4), "Unsupported database version.")
+        if version == 4:
             return
-        if version in (1, 2):
+        if version in (1, 2, 3):
             self.backup()
         try:
             self._migrate()
@@ -115,8 +116,8 @@ class Bank:
               created TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(id,revision));
             CREATE TABLE IF NOT EXISTS taxonomy(id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
             INSERT OR IGNORE INTO taxonomy VALUES (1,'[]');
-        """ + SCHEMA + """
-            PRAGMA user_version=3;
+        """ + SCHEMA + study_store.SCHEMA + """
+            PRAGMA user_version=4;
             COMMIT;
         """)
 
@@ -219,15 +220,21 @@ class Bank:
         source = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
         try:
             source.execute("PRAGMA trusted_schema=OFF")
-            check(source.execute("PRAGMA user_version").fetchone() in ((1,), (2,), (3,))
+            check(source.execute("PRAGMA user_version").fetchone() in ((1,), (2,), (3,), (4,))
                   and source.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
                   and not source.execute("PRAGMA foreign_key_check").fetchall(), "Invalid backup.")
             practice = {}
-            if source.execute("PRAGMA user_version").fetchone() == (3,):
+            version = source.execute("PRAGMA user_version").fetchone()[0]
+            study = source.execute("SELECT kind,id,payload FROM study ORDER BY rowid").fetchall() if version == 4 else []
+            if version >= 3:
                 for table in TABLES:
                     practice[table] = source.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
 
             rows, terms = unpack(snapshot(source))
+            try:
+                study_store.validate(study, {r["id"] for r in rows})
+            except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                raise ValueError("Invalid study backup.") from exc
             if practice:
                 validate_practice(practice, rows)
             check({r["id"] for r in rows} == {k for k, in source.execute("SELECT id FROM questions")},
@@ -238,6 +245,8 @@ class Bank:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             self.backup()
+            self.db.execute("DELETE FROM study")
+            self.db.executemany("INSERT INTO study VALUES(?,?,?)", study)
             for table in reversed(TABLES):
                 self.db.execute(f"DELETE FROM {table}")
             self._terms(terms)

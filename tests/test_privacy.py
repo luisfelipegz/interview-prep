@@ -234,6 +234,9 @@ class GitBoundary(unittest.TestCase):
             "analytics.csv",
             "historical-reviews.sqlite3",
             "data/resource.pdf",
+            "study_material/notes.md",
+            "plans/week.json",
+            "resources/text.pdf",
         ]
         self.assertEqual(
             self.git("check-ignore", "--", *names).decode().splitlines(), names
@@ -271,6 +274,7 @@ class GitBoundary(unittest.TestCase):
         for content in (
             "api_key = " + "x" * 24,
             json.dumps({"conversation_id": "test"}),
+            json.dumps({"study_plans": []}),
         ):
             (self.folder / "README.md").write_text(content)
             self.git("add", "README.md")

@@ -2,7 +2,7 @@
 
 This is a target model. Introduce only the records needed for each [milestone](roadmap.md). Use stable UUIDs for portable entities, UTC timestamps for events, explicit units, and null for unknown measurements. Use foreign keys and unique link pairs. Store schema migration number, interchange version and taxonomy version independently.
 
-## Physical model for version 3
+## Physical model inherited from version 3
 
 Question UUIDs own immutable, numbered revision rows with UTC timestamps and JSON payloads inside SQLite. The pair of question ID and revision number is the future attempt reference. The latest number determines current state including archive status. Each revision snapshots all fields including ordered sources with company lists, confidence and evidence, career tracks, answer notes, reusable story keys, optional priority and target interview text. A target is never evidence of an interview question.
 
@@ -43,7 +43,7 @@ A variation retains a parent link, its own prompt, solution and generation sourc
 | Record | Fields and relationships |
 | --- | --- |
 | Session and SessionItem | Start, end, mode, filters, seed, ordered revision IDs and presentation state. Persist a partially completed session across reruns. |
-| Attempt | Unique submission ID, session item, start and finish times, active seconds, outcome, confidence after comparison, hint count, solution reveal time, independent completion, recall rating, optional response and rubric scores. Record skipped and abandoned items separately. |
+| Attempt | Unique submission ID, session item, start and finish times, active seconds, outcome, pre-help and optional post-review confidence, hint count, solution reveal time, independent completion, recall rating, optional response and rubric scores. Record skipped and abandoned items separately. |
 | AttemptError | Attempt, error category and optional private explanation. Multiple errors may apply. |
 | ReviewEvent and ReviewState | Append-only rating event linked to an attempt, review time, scheduler version and configuration. Rebuildable per-question state includes next due time and scheduler parameters. Reset scheduling explicitly after a major content change. |
 | Resource | Kind (book, chapter, lecture, article, exercise), title, citation or URL, locator, parent resource and linked terms or questions. |
@@ -63,7 +63,7 @@ Analytics uses schema v3 without changing existing rows. New attempt payloads ad
 - For technical performance, Correct is success. Incorrect and Partial are misses. Unsure, absent grades and open responses are unscored. For each rate, select eligible rows first and keep the latest scored observation per UUID. A UUID can contribute to several measures or tag groups, once within each. There is no inferred concept-family identity across distinct UUIDs.
 - Independent success rate is correct over scored unassisted attempts after deduplication. Assisted success rate is the equivalent within assisted attempts. Recorded hints or declared help imply assisted. An Unable result remains in its corresponding support group so unsuccessful efforts do not disappear. Unknown assistance is excluded from both rates. Different groups can contain the same question. Rates do not sum to 100%.
 - A delayed observation is a scored repeat at least 30 full days after the immediately preceding non-skipped exposure, which must be correct and from the same grading source. An intervening reveal or miss breaks eligibility. Use the latest qualifying observation per UUID. Missing follow-up contributes neither success nor failure.
-- Calibration groups the latest scored confidence pair per UUID by level 1–5 and reports observed correctness. Confidence is recorded after reference review. These levels are not probabilities. Recurring errors count distinct UUIDs with the error on their latest attempt. Multiple errors may apply and absence of a label does not prove error-free work.
+- Calibration groups the latest scored confidence pair per UUID by level 1–5 and reports observed correctness. Only timestamped pre-help ratings at or before the first hint, submission and reveal are eligible. These levels are not probabilities. Recurring errors count distinct UUIDs with the error on their latest attempt. Multiple errors may apply and absence of a label does not prove error-free work.
 - Behavioral, HR, their common English variants and questions with a nonempty rubric are open responses. No binary grade enters these metrics. Use latest available user score per UUID for each dimension. Show medians, observed counts and low (1–2) and high (4–5) counts. A communication rehearsal suggestion needs at least five ratings and two low scores on distinct questions. Missing scores are never imputed.
 
 ### Intervals, trends and comparability
@@ -106,7 +106,7 @@ Map public skill identifiers to internal term IDs. Keep identifiers stable acros
 
 ## Milestone 3.5 private review data
 
-The main schema stays at v3 and the bank interchange format stays at v2. Each historical candidate uses a new UUID and the existing payload. Source origins add Study discussion and Partial handoff. A reviewed candidate preserves evidence as a serialized original in the revision, including source kind, conversation ID, title, date, turn speaker, message ID, timestamp, excerpts, proposed attribution, wording quality and warning flags. Unknown identifiers remain blank. Candidate IDs from handoffs are separate metadata. An employer mentioned in handoff metadata is a claim for inspection only.
+Historical recovery originally shipped on schema v3. Bank interchange remains v2. Each historical candidate uses a new UUID and the existing payload. Source origins add Study discussion and Partial handoff. A reviewed candidate preserves evidence as a serialized original in the revision, including source kind, conversation ID, title, date, turn speaker, message ID, timestamp, excerpts, proposed attribution, wording quality and warning flags. Unknown identifiers remain blank. Candidate IDs from handoffs are separate metadata. An employer mentioned in handoff metadata is a claim for inspection only.
 
 A short answer is populated only from labeled assistant or summary material. Other explanation text remains in solution. Possible contradictions suppress the short answer. Optional discussion_only lists user message IDs containing explicit difficulty statements. It creates no attempt, grade, mastery estimate or scheduler event.
 
@@ -125,3 +125,13 @@ Only schema and migration code belong in version control. No SQLite file is a di
 | Memory only | Unselected source scans, unapproved bulk drafts, query scratch and dashboard projections. |
 
 Any future persisted analytics, original file attachments or learning resources must use the same protected root. Source files selected by the user remain external. Treat every user-generated export as confidential even when it lacks question text.
+
+## SQLite v4 and private study
+
+Opening v1–v3 creates a private safety snapshot before the transactional migration. The new study table has a composite primary key (kind, id) and JSON payload. Restore validates documents and references before replacing the private bank. Restoring an earlier format clears later study records after taking a safety copy. The separate historical review database is unchanged. Question JSON v2 remains independent of practice and study data.
+
+- Resource UUIDs identify typed references. Normalized title, section and author together identify duplicates. Editable fields include source, citation status (manual, suggested or verified by user), bibliographic reference, URL, difficulty, notes, tags, prerequisites, weaknesses and question UUIDs. Verified entries require a reference or URL. Verification is a user assertion.
+- Edge UUIDs identify prerequisite and dependent label pairs. Whitespace and case normalization precede duplicate and cycle checks. Labels are free text. Taxonomy renames require manual review of resource and prerequisite links.
+- ISO UTC dates identify plans. Each holds a settings snapshot and ordered blocks with objective, reason, minutes, completion and a question or resource UUID. Practice pins the current active revision on launch. Completing a block does not record a practice result or intervention.
+- Activity UUIDs identify the actual date, duration, objective, resource or concept, completion, weaknesses and notes. Changes to activities have no effect on the scheduler.
+- Session items retain pre_confidence and pre_confidence_at when captured. Attempts additionally carry optional post_confidence and post_confidence_at. Both use UTC action times. Earlier confidence remains untouched. A resumed draft with earlier hints cannot retroactively supply a pre-help score. Session minutes is an optional advisory timer target.

@@ -13,6 +13,7 @@ from bank.model import ValidationError
 from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary, values
 from bank.model import validate, status, VERIFICATION
+from bank.study_ui import study_page
 from bank.practice import Practice
 from bank.analytics_ui import dashboard
 from bank.history_ui import historical
@@ -183,7 +184,7 @@ def transfer(bank: Bank, rows: list[dict]) -> None:
         if st.button("Merge without overwriting"):
             reset(f"Added {bank.merge(raw)} revisions.")
     st.subheader("Local recovery")
-    st.caption("SQLite backups include private practice history. JSON and Markdown cover the bank only.")
+    st.caption("SQLite backups include private practice and study records. JSON and Markdown cover the bank only.")
     if st.checkbox("Show private storage location"):
         st.text(str(bank.folder))
     if st.button("Create backup"):
@@ -360,12 +361,16 @@ def main(bank: Bank) -> None:
     st.title("Interview Prep")
     if message := st.session_state.pop("message", ""):
         st.success(message)
+    if st.session_state.pop("study_practice", False):
+        st.session_state.workspace = "Practice"
     if "workspace" not in st.session_state:
         st.session_state.workspace = "Practice" if Practice(bank.db).session() else "Library"
-    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Analytics", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
+    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Analytics", "Study", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
                             key="workspace")
     rows = bank.rows()
-    if page == "Practice":
+    if page == "Study":
+        study_page(bank.db,current(rows))
+    elif page == "Practice":
         practice(Practice(bank.db), current(rows), render)
     elif page == "Analytics":
         dashboard(bank, current(rows))

@@ -2,13 +2,19 @@
 
 ## Scope and workflow
 
-- Maintain the public software and private user-data boundary. Milestone 5 is deferred. Follow [the roadmap](docs/roadmap.md). Keep capture quick and categories editable. Defer adaptive study planning and AI.
+- Maintain the public software and private user-data boundary. Follow [the roadmap](docs/roadmap.md). Keep capture quick and categories editable. Keep adaptive study deterministic and offline. Defer subsequent milestones and AI.
 - SQLite owns the bank. Preserve immutable revisions, evidence, stable identifiers and lossless private JSON round trips. Markdown notes are draft input. Markdown exports are reading copies. Test rollback and recovery before changing storage.
 - Propose a plan before nontrivial changes. Explain significant decisions, trade-offs, and departures from [the architecture](docs/architecture.md).
 - Keep changes small and focused. Ask before adding major dependencies. Prefer maintained libraries for established algorithms.
 - Keep Job Scout independent. Do not access its files, modify it, or connect the applications under this plan.
-- The software repository is public. Keep this privacy milestone local pending explicit final review. Do not change visibility, publish, rewrite history or force-push. After owner approval, use ordinary commits and pushes to the verified project origin after validation and privacy review.
+- The software repository is public. Do not publish without owner approval, change visibility, rewrite history or force-push. After owner approval, use ordinary commits and pushes to the verified project origin after validation and privacy review.
 - Never include user data in source, tests, examples, fixtures, documentation, screenshots, issues, CI output or Git history. Use only synthetic or appropriately licensed public material. Do not add a license without owner approval.
+
+## Adaptive study safeguards
+
+- Lock confidence before hints, submission or reveal. Leave legacy confidence and optional post-review confidence outside calibration. Count reveal-only exposure when checking novelty.
+- Keep recommendations, plan generation and comparisons independent of Streamlit. Preserve evidence gates, UTC windows, denominators, source separation, completed work and time limits. Never attribute causality or infer missing foundations from downstream failures.
+- Store resources, graph, activities and plans only in private SQLite. Use synthetic test references. Never fabricate or fetch citations. Check v3 migration, v4 restore, graph integrity, stale edits and weekly rollback when changing study storage.
 
 ## Analytics safeguards
 
