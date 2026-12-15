@@ -107,7 +107,7 @@ def markdown(rows: list[dict]) -> str:
     return "\n\n".join(parts)
 
 RUBRIC_DIMENSIONS = ("Structure", "Clarity", "Specificity", "Relevance",
-                     "Evidence and examples", "Conciseness", "Confidence")
+                     "Evidence and examples", "Conciseness", "Confidence", "Technical depth", "Audience appropriateness")
 RUBRIC_FIT = ("Strong", "Partial", "Needs work", "Unsure")
 
 

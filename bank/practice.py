@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 from fsrs import Card, Rating, Scheduler
 
+from bank.interviews import Preparation, select_mock
 from bank.model import check, matches, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 
 MODES = ("Mixed", "Due", "Random", "Unseen", "Missed / weak")
@@ -118,6 +119,19 @@ class Practice:
         return json.loads(self.db.execute("SELECT data FROM revisions WHERE id=? AND revision=?",
                                           (item["question"], item["revision"])).fetchone()[0])
 
+    def mock(self, settings: dict, minutes: int, limit: int, seed: int | None = None) -> str:
+        """Launch a written interview using the shared, resumable practice queue."""
+        check(type(minutes) is int and 1 <= minutes <= 240 and 1 <= limit <= 100,
+              "Choose 1–240 minutes and 1–100 prompts.")
+        return self.start("Mock", settings, limit, seed, minutes=minutes)
+
+    def prepared(self, item: dict) -> dict:
+        check(item.get("revealed"), "Compare your answer first.")
+        if not item.get("prepared"):
+            return {}
+        key, rev = item["prepared"]
+        return Preparation(self.db).history("answer", key)[rev]["data"]
+
     def start(self, mode: str, filters: dict, limit: int, seed: int | None = None,
               *, question: str | None = None, revision: int | None = None, minutes: int | None = None) -> str:
         with self.db:
@@ -127,14 +141,20 @@ class Practice:
             rows = [dict(id=k, revision=n, data=json.loads(d)) for k, n, d in self.db.execute(
                 "SELECT id,revision,data FROM revisions r WHERE revision=(SELECT max(revision) "
                 "FROM revisions WHERE id=r.id) ORDER BY id")]
-            history = {a["question"]: a for a in self.attempts() if a["kind"] != "Skip"}
+            attempts = self.attempts()
+            history = {a["question"]: a for a in attempts if a["kind"] != "Skip"}
             if question:
                 rows = [r for r in rows if r["id"] == question]
                 check(revision is None or (rows and rows[0]["revision"] == revision),
                       "Question changed. Review the latest revision first.")
-            chosen = select(rows, history, self.cards(), mode, filters, time, random.Random(seed))[:limit]
+            if mode == "Mock":
+                check(type(minutes) is int and 1 <= minutes <= 240, "Choose a session duration.")
+                chosen = select_mock(rows, Preparation(self.db).latest("answer"), attempts,
+                                     filters, random.Random(seed))[:limit]
+            else:
+                chosen = select(rows, history, self.cards(), mode, filters, time, random.Random(seed))[:limit]
             check(limit > 0 and chosen, "No matching active questions. Try another mode or filter.")
-            queue = [dict(question=r["id"], revision=r["revision"], id=str(uuid4()),
+            queue = [dict(**r.get("brief", {}), question=r["id"], revision=r["revision"], id=str(uuid4()),
                           cohort="Repeat" if r["id"] in history else "First exposure") for r in chosen]
             sid = str(uuid4())
             state = dict(id=sid, mode=mode, minutes=minutes, filters=filters, started=time.isoformat(), queue=queue,
@@ -217,10 +237,13 @@ class Practice:
 
     def _finish(self, s: dict, time: datetime, grade: str | None = None, confidence: int | None = None,
                 errors: tuple = (), assisted: bool = False, rating: str | None = None,
-                transfer: bool = False, rubric: dict | None = None) -> None:
+                transfer: bool = False, rubric: dict | None = None, feedback: str = "") -> None:
         item = s["item"]
         attempted = item["kind"] in ("Submit", "Unable")
-        open_response = behavioral(self.question(item))
+        mock = s["mode"] == "Mock"
+        open_response = mock or behavioral(self.question(item))
+        check(isinstance(feedback, str) and (not feedback or (attempted and open_response)),
+              "Feedback requires an open response.")
         rubric = rubric or {}
         check(isinstance(rubric, dict) and (not rubric or (attempted and open_response))
               and all(k in RUBRIC_DIMENSIONS and type(v) is int and 1 <= v <= 5
@@ -228,7 +251,9 @@ class Practice:
         if attempted:
             valid_grade = grade in (*GRADES, *RUBRIC_FIT, None) if open_response else grade in GRADES
             valid_level = confidence is None or (type(confidence) is int and confidence in range(1, 6))
-            check(valid_grade and valid_level and rating in RATINGS,
+            if mock:
+                valid_grade = grade in (*RUBRIC_FIT, None)
+            check(valid_grade and valid_level and (rating is None if mock else rating in RATINGS),
                   "Check correctness, optional confidence and recall.")
             check(all(e in ERRORS for e in errors), "Invalid error category.")
         else:
@@ -239,6 +264,8 @@ class Practice:
                  assisted=bool(item["hints"] or assisted), independent=bool(item["kind"] == "Submit"
                  and not item["hints"] and not assisted), rating=rating)
         a.update(grading="self", rubric_scores=rubric, open_response=open_response)
+        if open_response:
+            a.update(feedback=feedback, response_format="written")
         if transfer:
             a["cohort"] = "Transfer"
         self.db.execute("INSERT INTO attempts VALUES(?,?,?,?,?)",
@@ -252,7 +279,9 @@ class Practice:
                          version=version("fsrs"))
             self.db.execute("INSERT INTO reviews VALUES(?,?)", (a["id"], json.dumps(event)))
         s["position"] += 1
-        if s["position"] == len(s["queue"]):
+        if mock:
+            s["elapsed"] = s.get("elapsed", 0) + item["seconds"]
+        if s["position"] == len(s["queue"]) or (mock and s["elapsed"] >= 60 * s["minutes"]):
             s.update(done=True, ended=time.isoformat())
         else:
             s["item"] = self._begin(s["queue"][s["position"]], time)
@@ -278,16 +307,20 @@ def validate_practice(tables: dict, rows: list[dict]) -> None:
     """Reject inconsistent revision pointers and unusable scheduler state before restore."""
     refs = {(r["id"], r["revision"]) for r in rows}
     slots = {}
+    mock_slots = {}
     rated = set()
     logged = set()
     try:
         for sid, done, raw in tables["sessions"]:
             s = json.loads(raw)
-            check(s["id"] == sid and s["done"] == done and s["mode"] in MODES, "Invalid session.")
+            check(s["id"] == sid and s["done"] == done and s["mode"] in (*MODES, "Mock"), "Invalid session.")
             for ref in s["queue"]:
                 pointer = (ref["question"], ref["revision"])
                 check(pointer in refs and ref["id"] not in slots, "Invalid session revision.")
                 slots[ref["id"]] = (sid, *pointer)
+                if s["mode"] == "Mock":
+                    check(type(s["minutes"]) is int and 1 <= s["minutes"] <= 240, "Invalid mock duration.")
+                    mock_slots[ref["id"]] = ref
             if not done:
                 item = s["item"]
                 check(all(item[k] == v for k, v in s["queue"][s["position"]].items()),
@@ -296,6 +329,10 @@ def validate_practice(tables: dict, rows: list[dict]) -> None:
             a = json.loads(raw)
             check(slots[key] == (sid, question, revision) == (a["session"], a["question"], a["revision"])
                   and key == a["id"] and revision == a["solution_revision"], "Invalid attempt lineage.")
+            if key in mock_slots:
+                check(a["mode"] == "Mock" and a["open_response"] and a["rating"] is None
+                      and all(a.get(k) == v for k, v in mock_slots[key].items()),
+                      "Invalid mock response.")
             if a["rating"]:
                 rated.add(key)
         for key, raw in tables["reviews"]:

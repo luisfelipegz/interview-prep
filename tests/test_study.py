@@ -153,7 +153,7 @@ class StudyTests(unittest.TestCase):
         self.db.close()
         bank = Bank(self.root)
         self.addCleanup(bank.db.close)
-        self.assertEqual(bank.db.execute("PRAGMA user_version").fetchone(), (4,))
+        self.assertEqual(bank.db.execute("PRAGMA user_version").fetchone(), (5,))
         store = Study(bank.db)
         store.save("resource", BOOK)
         bank.restore(old)
