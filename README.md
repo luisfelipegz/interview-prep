@@ -1,6 +1,6 @@
 # Interview Prep
 
-A local question bank for technical, research, behavioral and HR interviews. Milestone 2 adds reviewed bulk ingestion and taxonomy management to capture, browsing, revisions and recovery. Practice sessions, analytics, AI, scheduling and Job Scout integration are outside this release.
+A local question bank for technical, research, behavioral and HR interviews. Milestone 3 adds untimed practice, reference solutions and local FSRS scheduling. Historical conversation recovery is deferred to Milestone 3.5.
 
 ## Launch
 
@@ -18,6 +18,18 @@ For a fresh checkout, use Python 3.13 (tested on macOS) and install once before 
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
+
+## Untimed practice
+
+1. Add or edit a question in **Library**. Set it to **Active** with a real source. Use **Hints, solutions and behavioral notes** to enter one progressive hint per line, a short answer, a detailed solution, alternative approaches, pitfalls and citations. For behavioral and HR prompts, supply a sample response or evaluation rubric. Check hints yourself for spoilers.
+2. Under **Verify reference**, choose reviewed or verified only after checking the content. The automatic default leaves new answers unverified and clears previous approval on content edits. Missing answers are labeled. Bulk candidates cannot award themselves verification. Trusted bank snapshots retain the original review status.
+3. Open **Practice**, select a mode and optionally narrow by company, track, topic, skill, technique, type or difficulty. Set the maximum to one for a single prompt. There is no deadline. Mixed rotates due, unseen and other questions and tries to vary primary topics. Due uses the FSRS clock. Missed / weak uses the most recent non-skipped result, including partial or uncertain results, unsuccessful attempts, difficult recall and reveal-only study.
+4. Enter your answer, a brief reason and optional work. **Next hint** reveals one line. **Save draft** persists input. **Pause** saves and stops elapsed time. Choose **Resume** to continue or end a paused session early. Refresh or restart returns to the last saved step. Unsaved keystrokes can be lost. Time away counts unless paused.
+5. **Submit answer** locks your response. **Compare with reference** shows both sides. **Unable to solve** goes straight to comparison without requiring text. **Skip** moves on. **Reveal without attempt** is for study only.
+6. Rate correctness and confidence yourself, record errors and outside help, and flag variation exercises. Rate recall separately with Again, Hard, Good or Easy. Only recall drives FSRS. No automatic scoring or mastery determination occurs. Skips and reveals without an attempt never schedule a card. An unable attempt still requires self-assessment.
+7. Review the summary after the session. Counts distinguish first exposure, repeated recall and manually marked transfer. Skips leave eligibility for unseen practice unchanged. Reveal-only study counts as exposure without a correctness score. Upcoming dates are the current bank schedule in UTC, including overdue cards.
+
+The first launch backs up an existing v1 or v2 database before upgrading it to v3. Use **Data → Create backup** for complete local recovery, including private drafts, attempts, ratings and FSRS history. Bank JSON and Markdown exclude practice sessions. Restoring an older snapshot replaces all newer records, including practice history, after creating a safety copy.
 
 ## Capture and browse
 
@@ -60,7 +72,7 @@ Structured ingestion accepts an array of prompt strings or objects, optionally w
 ]
 ```
 
-Optional string fields are title, type, difficulty, priority, target, hints, solution, mistakes, alternatives, answer_notes and status (Draft, Active or Archived). Use arrays of labels for topics, subtopics, skills, techniques, tracks and stories. A source has an origin and optional reference, url, companies (list), confidence (Unknown, Low, Medium or High), and reviewed (boolean). Origins are Personal interview, Candidate report, Memory reconstruction, Textbook, Public practice, AI generated and Self authored. Imported evidence is user-supplied. Verify it before approval.
+Optional string fields are title, type, difficulty, priority, target, hints, canonical, solution, rubric, citations, verification, mistakes, alternatives, answer_notes and status (Draft, Active or Archived). Use arrays of labels for topics, subtopics, skills, techniques, tracks and stories. A source has an origin and optional reference, url, companies (list), confidence (Unknown, Low, Medium or High), and reviewed (boolean). Origins are Personal interview, Candidate report, Memory reconstruction, Textbook, Public practice, AI generated and Self authored. Imported evidence is user-supplied. Verify it before approval.
 
 1. Check the table for extraction errors and close matches. Exact means the same prompt after case and whitespace normalization. Other scores measure shared concepts using a local synonym dictionary and your taxonomy aliases. They are suggestions, never probabilities. An exact duplicate must be edited, skipped or merged.
 2. Choose **Review entry**. Use **Edit entry and sources** and **Apply edits** to correct a draft. Category suggestions are optional. Rejected objects can be repaired individually. Fix malformed JSON syntax in the input and extract again.
@@ -78,7 +90,7 @@ Use **Taxonomy** to create, rename, merge, archive or restore categories and add
 
 SQLite is authoritative. The default private directory is ~/Library/Application Support/Interview Prep on macOS. Override INTERVIEW_PREP_HOME to select a dedicated local directory before launch. Keep it outside Git. Local files and downloads are plaintext. Protect the device and store a separate copy of backups on protected storage. There is no login or automatic backup rotation.
 
-- **Data → JSON** downloads all questions and revisions including sources and private answer notes. This separate transfer path preserves identifiers and full history. Merge a trusted v1 or v2 snapshot into an empty or existing bank. Matching revisions are skipped. V2 includes the taxonomy. Conflicting taxonomy definitions abort the merge. The first launch after v1 automatically backs up and upgrades the database. Invalid history, conflicting revisions or duplicate prompts cancel the entire merge.
+- **Data → JSON** downloads all questions and revisions including sources and private answer notes. This separate transfer path preserves identifiers and full history. Merge a trusted v1 or v2 snapshot into an empty or existing bank. Matching revisions are skipped. V2 includes the taxonomy. Conflicting taxonomy definitions abort the merge. Invalid history, conflicting revisions or duplicate prompts cancel the entire merge.
 - **Markdown** exports the latest versions, including archives, for reading. Treat Markdown as private and open it in a viewer that blocks external resources. Editing this file does not update SQLite.
 - **Create backup** saves a consistent snapshot beside the live database. Close other editing tabs before restoring. Select a snapshot, confirm replacement, and choose **Restore**. The previous bank is backed up first. To use an off-device backup, put a trusted snapshot-*.sqlite3 file in the private directory. If the live database cannot open, start with a fresh directory via INTERVIEW_PREP_HOME and restore there. Preserve the original files.
 
@@ -90,4 +102,4 @@ SQLite is authoritative. The default private directory is ~/Library/Application 
 git status --short --branch --untracked-files=all
 ```
 
-Tests use temporary banks and synthetic examples. Review the [architecture](docs/architecture.md), [data model](docs/data-model.md), [roadmap](docs/roadmap.md) and [contributor instructions](AGENTS.md). Git allows application and test Python modules, named docs and configuration. Review allowed files for personal content before staging. No publication or remote is authorized.
+Tests use temporary banks and synthetic examples. Review the [architecture](docs/architecture.md), [data model](docs/data-model.md), [roadmap](docs/roadmap.md) and [contributor instructions](AGENTS.md). Git allows application and test Python modules, named docs and configuration. Review allowed files for personal content before staging. After validation, push reviewed commits only to the verified private origin. Keep personal data and chat archives outside version control.

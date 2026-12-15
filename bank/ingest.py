@@ -6,7 +6,7 @@ from copy import deepcopy
 from math import sqrt
 from uuid import uuid4
 
-from bank.model import FACETS, blank, check, validate
+from bank.model import FACETS, REFERENCE, blank, check, validate
 from bank.store import current, duplicates, now, unique_keys
 from bank.taxonomy import Vocabulary
 
@@ -66,7 +66,7 @@ def extract(text: str, structured: bool = False) -> list[dict]:
         try:
             if isinstance(obj, str):
                 obj = {"prompt": obj}
-            check(isinstance(obj, dict) and obj.keys() <= blank().keys(), "Unknown question fields.")
+            check(isinstance(obj, dict) and obj.keys() <= blank().keys() | set(REFERENCE), "Unknown question fields.")
             q = blank() | obj
             check(isinstance(q["prompt"], str), "Invalid prompt.")
             if q["title"] == "":
@@ -78,6 +78,8 @@ def extract(text: str, structured: bool = False) -> list[dict]:
                                        confidence="Unknown").items():
                     source.setdefault(k, default)
             validate(q)
+            if "verification" in q:
+                q["verification"] = "unverified"
             original.encode()
             item["data"] = q
         except ValueError as exc:

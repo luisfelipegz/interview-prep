@@ -5,6 +5,16 @@ from urllib.parse import urlsplit
 FACETS = ("topics", "subtopics", "skills", "techniques", "tracks", "stories")
 TEXT = ("title", "prompt", "type", "difficulty", "priority", "target", "hints",
         "solution", "mistakes", "alternatives", "answer_notes")
+REFERENCE = ("canonical", "rubric", "citations", "verification")
+VERIFICATION = ("missing", "unverified", "reviewed", "verified")
+
+
+def status(q: dict) -> str:
+    if not any(q.get(k, "").strip() for k in ("canonical", "rubric", "solution", "answer_notes")):
+        return "missing"
+    return q.get("verification", "unverified")
+
+
 STATUS = ("Draft", "Active", "Archived")
 ORIGINS = ("Personal interview", "Candidate report", "Memory reconstruction",
            "Textbook", "Public practice", "AI generated", "Self authored")
@@ -28,7 +38,9 @@ def labels(values: list) -> None:
 
 
 def validate(q: dict) -> None:
-    check(isinstance(q, dict) and blank().keys() <= q.keys() <= blank().keys() | {"originals", "links"}, "Invalid question fields.")
+    check(isinstance(q, dict) and blank().keys() <= q.keys() <= blank().keys() | {"originals", "links"} | set(REFERENCE), "Invalid question fields.")
+    check(all(isinstance(q.get(k, ""), str) for k in REFERENCE)
+          and q.get("verification", "missing") in VERIFICATION, "Invalid reference fields.")
     labels(q.get("links", []))
     check(isinstance(q.get("originals", []), list) and
           all(isinstance(v, str) for v in q.get("originals", [])), "Invalid source material.")
@@ -66,7 +78,7 @@ def matches(q: dict, query: str, filters: dict) -> bool:
         if value and value.casefold() not in [v.casefold() for v in
                                                (choices if isinstance(choices, list) else [choices])]:
             return False
-    terms = [q[k] for k in (*TEXT, "status")]
+    terms = [q.get(k, "") for k in (*TEXT, "status", *REFERENCE)]
     terms.extend(v for k in FACETS for v in q[k])
     for source in q["sources"]:
         terms.extend([source["origin"], source["reference"], source["url"],
@@ -79,8 +91,8 @@ def markdown(rows: list[dict]) -> str:
     for row in rows:
         q = row["data"]
         parts.extend([f"# {q['title']}", f"{row['id']} · revision {row['revision']}", q["prompt"]])
-        for field in ("status", *TEXT[2:], *FACETS):
-            value = q[field]
+        for field in ("status", *TEXT[2:], *FACETS, *REFERENCE):
+            value = q.get(field)
             if value:
                 parts.extend(["## " + field.replace("_", " ").title(),
                               ", ".join(value) if isinstance(value, list) else value])

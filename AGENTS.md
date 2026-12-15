@@ -2,12 +2,18 @@
 
 ## Scope and workflow
 
-- Milestone 2 covers reviewed ingestion and taxonomy. Follow [the roadmap](docs/roadmap.md). Keep capture quick and categories editable. Defer scheduling, analytics and AI.
+- Milestone 3 adds untimed practice, user-reviewed references and local FSRS. Follow [the roadmap](docs/roadmap.md). Keep capture quick and categories editable. Defer broad analytics and AI.
 - SQLite owns the bank. Preserve immutable revisions, evidence, stable identifiers and lossless private JSON round trips. Markdown notes are draft input. Markdown exports are reading copies. Test rollback and recovery before changing storage.
 - Propose a plan before nontrivial changes. Explain significant decisions, trade-offs, and departures from [the architecture](docs/architecture.md).
 - Keep changes small and focused. Ask before adding major dependencies. Prefer maintained libraries for established algorithms.
 - Keep Job Scout independent. Do not access its files, modify it, or connect the applications under this plan.
-- Do not create a remote, publish, or push without explicit owner approval.
+- For future milestones, make meaningful commits as features are completed. After validation and a privacy review, push main only to the verified private GitHub repository luisfelipegz/interview-prep via origin. Stop if ownership or visibility cannot be verified. Never publish publicly or include personal databases, practice records, historical archives or chat exports.
+
+## Practice safeguards
+
+- Pin question and solution content to the same immutable revision. Never render references before deliberate reveal or comparison. Keep correctness, confidence and FSRS recall independent.
+- Use a controlled UTC clock in tests. Exercise retries, recovery after interruption and rollback of attempt, scheduler and progress writes together. Preserve private history only in full backups.
+- Keep historical archives and extracted material outside this checkout. Milestone 3.5 requires a separate review before any historical import. Never use private candidates as test fixtures.
 
 ## Ingestion safeguards
 

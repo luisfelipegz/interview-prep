@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from bank.model import check, validate
 from bank.taxonomy import Vocabulary
+from bank.practice import SCHEMA, TABLES, validate_practice
 
 
 def now() -> str:
@@ -70,7 +71,7 @@ def catalog(db: sqlite3.Connection) -> list[dict]:
 
 def snapshot(db: sqlite3.Connection) -> bytes:
     doc = envelope(read_rows(db))
-    if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 2:
         doc.update(version=2, taxonomy=catalog(db))
     return json.dumps(doc, indent=2, ensure_ascii=False).encode()
 
@@ -91,11 +92,19 @@ class Bank:
         self.db = sqlite3.connect(folder / "bank.sqlite3")
         self.db.execute("PRAGMA foreign_keys=ON")
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
-        check(version in (0, 1, 2), "Unsupported database version.")
-        if version == 2:
+        check(version in (0, 1, 2, 3), "Unsupported database version.")
+        if version == 3:
             return
-        if version == 1:
+        if version in (1, 2):
             self.backup()
+        try:
+            self._migrate()
+        except sqlite3.Error:
+            self.db.rollback()
+            self.db.close()
+            raise
+
+    def _migrate(self) -> None:
         self.db.executescript("""
             BEGIN;
             CREATE TABLE IF NOT EXISTS questions(id TEXT PRIMARY KEY);
@@ -104,7 +113,8 @@ class Bank:
               created TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(id,revision));
             CREATE TABLE IF NOT EXISTS taxonomy(id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
             INSERT OR IGNORE INTO taxonomy VALUES (1,'[]');
-            PRAGMA user_version=2;
+        """ + SCHEMA + """
+            PRAGMA user_version=3;
             COMMIT;
         """)
 
@@ -202,10 +212,17 @@ class Bank:
         source = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
         try:
             source.execute("PRAGMA trusted_schema=OFF")
-            check(source.execute("PRAGMA user_version").fetchone() in ((1,), (2,))
+            check(source.execute("PRAGMA user_version").fetchone() in ((1,), (2,), (3,))
                   and source.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
                   and not source.execute("PRAGMA foreign_key_check").fetchall(), "Invalid backup.")
+            practice = {}
+            if source.execute("PRAGMA user_version").fetchone() == (3,):
+                for table in TABLES:
+                    practice[table] = source.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+
             rows, terms = unpack(snapshot(source))
+            if practice:
+                validate_practice(practice, rows)
             check({r["id"] for r in rows} == {k for k, in source.execute("SELECT id FROM questions")},
                   "Broken backup relationships.")
             duplicates(rows)
@@ -214,11 +231,17 @@ class Bank:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             self.backup()
+            for table in reversed(TABLES):
+                self.db.execute(f"DELETE FROM {table}")
             self._terms(terms)
             self.db.execute("DELETE FROM revisions")
             self.db.execute("DELETE FROM questions")
             for row in rows:
                 self._insert(row)
+            for table, records in practice.items():
+                if records:
+                    marks = ",".join("?" for _ in records[0])
+                    self.db.executemany(f"INSERT INTO {table} VALUES({marks})", records)
 
     def commit_review(self, items: list[dict], baseline: bytes) -> dict:
         """Replan against the exact reviewed snapshot under the writer lock."""

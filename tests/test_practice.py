@@ -1,0 +1,242 @@
+import json
+import os
+import random
+import sqlite3
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from streamlit.testing.v1 import AppTest
+
+from bank.ingest import extract
+from bank.model import status
+from bank.practice import Practice, hints, select
+from bank.store import Bank, current
+from tests.test_bank import example
+
+
+class PracticeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)
+        self.time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        self.reopen()
+        self.q = dict(example(), canonical="Secret answer", rubric="Use evidence",
+                      type="Behavioral", citations="Synthetic book", difficulty="Hard")
+        self.key = self.bank.save(self.q)
+
+    def reopen(self) -> None:
+        self.bank = Bank(self.path)
+        self.addCleanup(self.bank.db.close)
+        self.p = Practice(self.bank.db, lambda: self.time)
+
+    def act(self, action: str, **kwargs: object) -> None:
+        self.p.act(self.p.session(), action, **kwargs)
+
+    def test_filtering_and_interleave(self) -> None:
+        self.bank.save(dict(example("Other"), topics=["Biology"]))
+        self.bank.save(dict(example("Third"), topics=["Biology"]))
+        self.bank.save(dict(example("Hidden"), status="Archived"))
+        rows = current(self.bank.rows())
+        filters = dict(type="Behavioral", companies="Example A", skills="Reasoning", tracks="Research",
+                       topics="Physics", techniques="Scaling", difficulty="Hard")
+        self.assertEqual([r["id"] for r in select(rows, {}, {}, "Random", filters, self.time,
+                                                   random.Random(1))], [self.key])
+        mixed = select(rows, {}, {}, "Mixed", {}, self.time, random.Random(1))
+        self.assertEqual(len(mixed), 3)
+        self.assertNotEqual(mixed[0]["data"]["topics"], mixed[1]["data"]["topics"])
+        with self.assertRaises(ValueError):
+            self.p.start("Random", {"companies": "Example C"}, 5)
+
+    def test_draft_pause_snapshot_and_idempotency(self) -> None:
+        sid = self.p.start("Unseen", {}, 1)
+        self.time += timedelta(seconds=12)
+        self.act("Hint", answer="Draft")
+        self.act("Pause")
+        self.bank.save(dict(self.q, canonical="New"), self.bank.rows()[0])
+        self.bank.db.close()
+        self.reopen()
+        self.time += timedelta(hours=1)
+        self.assertEqual(self.p.session()["item"]["answer"], "Draft")
+        self.act("Resume")
+        self.time += timedelta(seconds=3)
+        before = self.p.session()
+        self.act("Submit", answer="My answer", why="My reasoning", work="My work")
+        self.p.act(before, "Submit", answer="Overwritten")
+        with self.assertRaises(ValueError):
+            self.act("Rate")
+        self.time += timedelta(seconds=10)
+        self.act("Compare")
+        saved = self.p.session()
+        for _ in range(2):
+            self.p.act(saved, "Rate", grade="Partial", confidence=2, errors=["Conceptual"], rating="Good")
+        a, = self.p.attempts(sid)
+        self.assertEqual((a["answer"], a["why"], a["work"]), ("My answer", "My reasoning", "My work"))
+        self.assertEqual(a["seconds"], 15)
+        self.assertGreater(a["revealed"], a["submitted"])
+        self.assertEqual(self.p.question(a)["canonical"], "Secret answer")
+        self.assertEqual(a["solution_revision"], 1)
+        self.assertFalse(a["independent"])
+        self.assertEqual(self.p.summary(sid)["topics"], {"Physics": 1})
+        self.assertEqual(self.bank.db.execute("SELECT count(*) FROM reviews").fetchone()[0], 1)
+        self.assertNotIn(b"My reasoning", self.bank.export())
+
+    def test_fsrs_boundary_and_repeat(self) -> None:
+        self.p.start("Random", {}, 1)
+        self.act("Unable")
+        self.act("Rate", grade="Incorrect", confidence=1, rating="Again")
+        self.bank.db.close()
+        self.reopen()
+        due = self.p.cards()[self.key].due
+        self.assertEqual(due, self.time + timedelta(minutes=1))
+        self.time = due - timedelta(microseconds=1)
+        for mode in ("Due", "Unseen"):
+            with self.assertRaises(ValueError):
+                self.p.start(mode, {}, 1)
+        self.time = due
+        sid = self.p.start("Due", {}, 1)
+        self.assertEqual(self.p.session()["item"]["cohort"], "Repeat")
+        self.act("Submit", answer="Recall")
+        self.act("Compare")
+        self.act("Rate", grade="Correct", confidence=4, rating="Hard", transfer=True)
+        self.assertEqual(self.p.summary(sid)["grades"]["Transfer"]["Correct"], 1)
+        self.assertGreater(self.p.cards()[self.key].due, due)
+        self.p.start("Missed / weak", {}, 1)
+
+    def test_skip_and_reveal(self) -> None:
+        sid = self.p.start("Mixed", {}, 1)
+        self.act("Skip")
+        self.assertEqual(self.p.summary(sid)["skipped"], 1)
+        sid = self.p.start("Unseen", {}, 1)
+        self.act("Reveal")
+        self.act("Rate", grade="Correct", rating="Easy")
+        summary = self.p.summary(sid)
+        self.assertEqual((summary["attempted"], summary["revealed"]), (0, 1))
+        self.assertEqual(self.p.cards(), {})
+        self.p.start("Missed / weak", {}, 1)
+
+    def test_interrupted_write_and_restore(self) -> None:
+        self.p.start("Random", {}, 1)
+        self.act("Unable")
+        pending = self.bank.backup()
+        self.bank.db.execute("""CREATE TEMP TRIGGER fail BEFORE INSERT ON reviews
+                                BEGIN SELECT RAISE(ABORT, 'interrupt'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.act("Rate", grade="Incorrect", confidence=1, rating="Again")
+        self.assertFalse(self.p.attempts())
+        self.assertTrue(self.p.session()["item"]["revealed"])
+        self.bank.db.execute("DROP TRIGGER fail")
+        self.act("Rate", grade="Incorrect", confidence=1, rating="Again")
+        finished = self.bank.backup()
+        self.bank.restore(pending)
+        self.assertFalse(self.p.attempts())
+        self.assertTrue(self.p.session()["item"]["revealed"])
+        self.bank.restore(finished)
+        self.assertIsNone(self.p.session())
+        self.assertEqual(self.p.cards()[self.key].due, self.time + timedelta(minutes=1))
+
+    def test_upgrade_v2(self) -> None:
+        before = self.bank.export()
+        self.bank.db.executescript("DROP TABLE reviews; DROP TABLE attempts; DROP TABLE sessions; PRAGMA user_version=2;")
+        self.bank.db.close()
+        self.reopen()
+        self.assertEqual(self.bank.export(), before)
+        old, = self.path.glob("snapshot-*")
+        self.p.start("Random", {}, 1)
+        self.bank.restore(old)
+        self.assertIsNone(self.p.session())
+        self.assertEqual(self.bank.export(), before)
+
+    def test_reference_defaults(self) -> None:
+        self.assertEqual(status(self.q), "unverified")
+        self.assertEqual(status(dict(self.q, solution="", rubric="", canonical="", answer_notes="")), "missing")
+        self.assertEqual(hints(self.q), ["Think", "Check"])
+        imported = extract(json.dumps([dict(self.q, verification="verified")]), True)
+        self.assertEqual(status(imported[0]["data"]), "unverified")
+
+    def test_ui(self) -> None:
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+            app = AppTest.from_file("../app.py", default_timeout=10).run()
+            app.radio[0].set_value("Practice").run()
+
+            def click(title: str) -> None:
+                next(b for b in app.button if b.label == title).click().run()
+                self.assertFalse(app.exception)
+                self.assertFalse(app.error)
+
+            def displayed() -> str:
+                return " ".join(m.value for m in app.markdown)
+
+            click("Start practice")
+            self.assertNotIn("Secret answer", displayed())
+            self.assertNotIn("Think", displayed())
+            app.text_area[0].input("Response")
+            click("Next hint")
+            self.assertIn("Think", displayed())
+            self.assertNotIn("Check", displayed())
+            app.text_area[1].input("Reason")
+            click("Submit answer")
+            self.assertNotIn("Secret answer", displayed())
+            app = AppTest.from_file("../app.py", default_timeout=10).run()
+            app.radio[0].set_value("Practice").run()
+            click("Compare with reference")
+            for value in ("Response", "Reason", "Use evidence", "Secret answer"):
+                self.assertIn(value, displayed())
+            self.assertIn("UNVERIFIED", app.warning[0].value)
+            app.selectbox[0].select("Partial")
+            app.selectbox[1].select(3)
+            app.selectbox[2].select("Hard")
+            click("Record self-assessment")
+            self.assertEqual(self.p.attempts()[0]["grade"], "Partial")
+
+    def test_failed_migration_rolls_back(self) -> None:
+        self.bank.db.executescript("DROP TABLE reviews; DROP TABLE attempts; DROP TABLE sessions; PRAGMA user_version=2;")
+        with patch("bank.store.SCHEMA", "CREATE TABLE unexpected(x); BROKEN SQL;"):
+            with self.assertRaises(sqlite3.Error):
+                Bank(self.path)
+        self.assertEqual(self.bank.db.execute("PRAGMA user_version").fetchone(), (2,))
+        self.assertFalse(self.bank.db.execute("SELECT name FROM sqlite_master WHERE name='unexpected'").fetchall())
+        self.assertEqual(self.bank.rows()[0]["data"], self.q)
+        self.assertTrue(list(self.path.glob("snapshot-*")))
+
+    def test_manual_verification_and_invalidation(self) -> None:
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+            app = AppTest.from_file("../app.py", default_timeout=10).run()
+            app.button[0].click().run()
+            next(b for b in app.selectbox if b.label == "Manual verification").select("verified")
+            app.button[-1].click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(status(self.bank.rows()[-1]["data"]), "verified")
+            app.button[0].click().run()
+            next(b for b in app.text_area if b.label == "Short answer").input("Changed answer")
+            app.button[-1].click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(status(self.bank.rows()[-1]["data"]), "unverified")
+            self.assertEqual(status(self.bank.rows()[-2]["data"]), "verified")
+
+    def test_duplicate_rating_does_not_advance_next(self) -> None:
+        self.bank.save(example("Another"))
+        self.p.start("Mixed", {}, 2)
+        self.act("Unable")
+        first = self.p.session()
+        for _ in range(2):
+            self.p.act(first, "Rate", grade="Incorrect", confidence=1, rating="Again")
+        self.assertEqual(self.p.session()["position"], 1)
+        self.assertEqual(len(self.p.attempts()), 1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.bank.db.execute("UPDATE attempts SET payload='{}'")
+
+    def test_restore_rejects_missing_session_revision(self) -> None:
+        self.p.start("Random", {}, 1)
+        snapshot = self.bank.backup()
+        db = sqlite3.connect(snapshot)
+        with db:
+            db.execute("UPDATE sessions SET state=json_set(state,'$.queue[0].revision',99)")
+        db.close()
+        before = self.p.session()
+        with self.assertRaises(ValueError):
+            self.bank.restore(snapshot)
+        self.assertEqual(self.p.session(), before)

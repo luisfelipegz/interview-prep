@@ -1,0 +1,269 @@
+"""Untimed practice. All changes check the expected session state under a write lock."""
+import json
+import random
+import re
+import sqlite3
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from importlib.metadata import version
+from typing import Callable
+from uuid import UUID, uuid4
+
+from fsrs import Card, Rating, Scheduler
+
+from bank.model import check, matches
+
+MODES = ("Mixed", "Due", "Random", "Unseen", "Missed / weak")
+ERRORS = ("Conceptual", "Method recognition", "Algebra/arithmetic", "Coding",
+          "Interpretation", "Timing", "Explanation/communication", "Other")
+GRADES = ("Correct", "Partial", "Incorrect", "Unsure")
+RATINGS = tuple(r.name for r in Rating)
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, done INTEGER NOT NULL, state TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open ON sessions(done) WHERE done=0;
+CREATE TABLE IF NOT EXISTS attempts(
+ id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
+ question TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL,
+ FOREIGN KEY(question,revision) REFERENCES revisions(id,revision));
+CREATE INDEX IF NOT EXISTS attempts_question ON attempts(question);
+CREATE INDEX IF NOT EXISTS attempts_session ON attempts(session);
+CREATE TRIGGER IF NOT EXISTS immutable_attempt BEFORE UPDATE ON attempts
+BEGIN SELECT RAISE(ABORT, 'Attempts are append-only'); END;
+CREATE TABLE IF NOT EXISTS reviews(
+ attempt TEXT PRIMARY KEY REFERENCES attempts(id), event TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS immutable_review BEFORE UPDATE ON reviews
+BEGIN SELECT RAISE(ABORT, 'Reviews are append-only'); END;
+"""
+TABLES = ("sessions", "attempts", "reviews")
+
+
+def hints(q: dict) -> list[str]:
+    return [re.sub(r"^\s*(?:[-*]|\d+[.)])\s+", "", line)
+            for line in q["hints"].splitlines() if line.strip()]
+
+
+def select(rows: list[dict], history: dict, cards: dict, mode: str, filters: dict,
+           time: datetime, rng: random.Random) -> list[dict]:
+    check(mode in MODES, "Invalid practice mode.")
+    pool = [r for r in rows if r["data"]["status"] == "Active" and matches(r["data"], "", filters)]
+    rng.shuffle(pool)
+
+    def due(r: dict) -> bool:
+        return r["id"] in cards and cards[r["id"]].due <= time
+
+    if mode == "Due":
+        return sorted(filter(due, pool), key=lambda r: cards[r["id"]].due)
+    if mode == "Unseen":
+        return [r for r in pool if r["id"] not in history]
+    if mode == "Missed / weak":
+        return [r for r in pool if r["id"] in history and weak(history[r["id"]])]
+    if mode == "Mixed":
+        # Rotate due, new and other items, preferring a different primary topic.
+        buckets = [[], [], []]
+        for r in pool:
+            buckets[0 if due(r) else 1 if r["id"] not in history else 2].append(r)
+        ordered = []
+        last = None
+        while any(buckets):
+            for bucket in buckets:
+                if bucket:
+                    idx = next((i for i, r in enumerate(bucket)
+                                if (r["data"]["topics"] or [""])[0] != last), 0)
+                    row = bucket.pop(idx)
+                    last = (row["data"]["topics"] or [""])[0]
+                    ordered.append(row)
+        return ordered
+    return pool
+
+
+def weak(a: dict) -> bool:
+    return (a["grade"] in ("Incorrect", "Partial", "Unsure") or a["kind"] == "Unable"
+            or a["rating"] in ("Again", "Hard") or a["kind"] == "Reveal")
+
+
+def utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Practice:
+    def __init__(self, db: sqlite3.Connection, clock: Callable[[], datetime] = utc):
+        self.db = db
+        self.clock = clock
+
+    def session(self, sid: str | None = None) -> dict | None:
+        row = (self.db.execute("SELECT state FROM sessions WHERE id=?", (sid,)) if sid else
+               self.db.execute("SELECT state FROM sessions WHERE done=0")).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def completed(self) -> list[str]:
+        return [k for k, in self.db.execute("SELECT id FROM sessions WHERE done=1 ORDER BY rowid DESC")]
+
+    def attempts(self, sid: str | None = None) -> list[dict]:
+        return [json.loads(p) for p, in self.db.execute(
+            "SELECT payload FROM attempts WHERE ? IS NULL OR session=? ORDER BY rowid", (sid, sid))]
+
+    def cards(self, key: str | None = None) -> dict:
+        """Project the most recent persisted FSRS card per question."""
+        query = """SELECT question,event FROM reviews JOIN attempts ON attempt=id
+                   WHERE reviews.rowid IN (
+                       SELECT max(reviews.rowid) FROM reviews JOIN attempts ON attempt=id
+                       WHERE ? IS NULL OR question=? GROUP BY question)"""
+        return {k: Card.from_dict(json.loads(e)["card"]) for k, e in self.db.execute(query, (key, key))}
+
+    def question(self, item: dict) -> dict:
+        return json.loads(self.db.execute("SELECT data FROM revisions WHERE id=? AND revision=?",
+                                          (item["question"], item["revision"])).fetchone()[0])
+
+    def start(self, mode: str, filters: dict, limit: int, seed: int | None = None) -> str:
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            check(not self.session(), "Resume your open session.")
+            time = self.clock()
+            rows = [dict(id=k, revision=n, data=json.loads(d)) for k, n, d in self.db.execute(
+                "SELECT id,revision,data FROM revisions r WHERE revision=(SELECT max(revision) "
+                "FROM revisions WHERE id=r.id) ORDER BY id")]
+            history = {a["question"]: a for a in self.attempts() if a["kind"] != "Skip"}
+            chosen = select(rows, history, self.cards(), mode, filters, time, random.Random(seed))[:limit]
+            check(limit > 0 and chosen, "No matching active questions. Try another mode or filter.")
+            queue = [dict(question=r["id"], revision=r["revision"], id=str(uuid4()),
+                          cohort="Repeat" if r["id"] in history else "First exposure") for r in chosen]
+            sid = str(uuid4())
+            state = dict(id=sid, mode=mode, filters=filters, started=time.isoformat(), queue=queue,
+                         position=0, item=self._begin(queue[0], time), done=False)
+            self.db.execute("INSERT INTO sessions VALUES(?,0,?)", (sid, json.dumps(state)))
+            return sid
+
+    @staticmethod
+    def _begin(ref: dict, time: datetime) -> dict:
+        return dict(ref, started=time.isoformat(), running=time.isoformat(), seconds=0,
+                    hints=[], answer="", why="", work="", submitted=None, revealed=None, kind="")
+
+    def act(self, expected: dict, action: str, **fields: object) -> None:
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            s = self.session(expected["id"])
+            check(s, "Session unavailable.")
+            item = s["item"]
+            if s["done"] or item["id"] != expected["item"]["id"]:
+                return  # already finalized
+            if s != expected:
+                if item["submitted"] and action in ("Submit", "Unable", "Reveal", "Skip"):
+                    return
+                raise ValueError("Session changed. Reload to continue.")
+            time = self.clock()
+            stamp = time.isoformat()
+            if action == "End":
+                check(not item["submitted"] and not item["running"], "Pause before ending.")
+                s.update(done=True, ended=stamp, item={"id": item["id"]})
+            elif action == "Resume":
+                check(not item["running"] and not item["submitted"], "Cannot resume.")
+                item["running"] = stamp
+            elif action == "Rate":
+                check(item["revealed"], "Reveal the reference first.")
+                self._finish(s, time, **fields)
+            elif item["submitted"]:
+                check(action == "Compare" and not item["revealed"], "Response already submitted.")
+                item["revealed"] = stamp
+            else:
+                check(item["running"] and action in ("Save", "Hint", "Pause", "Submit", "Unable",
+                                                      "Skip", "Reveal"), "Invalid action.")
+                item["seconds"] += max(0, (time - datetime.fromisoformat(item["running"])).total_seconds())
+                item["running"] = stamp if action in ("Save", "Hint") else None
+                for k in ("answer", "why", "work"):
+                    if k in fields:
+                        item[k] = fields[k]
+                if action == "Hint":
+                    check(len(item["hints"]) < len(hints(self.question(item))), "No more hints.")
+                    item["hints"].append(stamp)
+                elif action in ("Submit", "Unable", "Skip", "Reveal"):
+                    check(action != "Submit" or item["answer"].strip(), "Enter an answer or choose Unable.")
+                    item.update(submitted=stamp, kind=action)
+                    if action in ("Reveal", "Unable"):
+                        item["revealed"] = stamp
+                    if action == "Skip":
+                        self._finish(s, time)
+            self.db.execute("UPDATE sessions SET done=?,state=? WHERE id=?",
+                            (s["done"], json.dumps(s), s["id"]))
+
+    def _finish(self, s: dict, time: datetime, grade: str | None = None, confidence: int | None = None,
+                errors: tuple = (), assisted: bool = False, rating: str | None = None,
+                transfer: bool = False) -> None:
+        item = s["item"]
+        attempted = item["kind"] in ("Submit", "Unable")
+        if attempted:
+            check(grade in GRADES and confidence in range(1, 6) and rating in RATINGS,
+                  "Select correctness, confidence and recall separately.")
+            check(all(e in ERRORS for e in errors), "Invalid error category.")
+        else:
+            grade = confidence = rating = None
+        a = dict(item, session=s["id"], mode=s["mode"], solution_revision=item["revision"],
+                 ended=time.isoformat(), grade=grade, confidence=confidence, errors=list(errors),
+                 assisted=bool(item["hints"] or assisted), independent=bool(item["kind"] == "Submit"
+                 and not item["hints"] and not assisted), rating=rating)
+        if transfer:
+            a["cohort"] = "Transfer"
+        self.db.execute("INSERT INTO attempts VALUES(?,?,?,?,?)",
+                        (a["id"], s["id"], a["question"], a["revision"], json.dumps(a)))
+        if rating:
+            scheduler = Scheduler(enable_fuzzing=False)
+            card = self.cards(a["question"]).get(a["question"]) or Card(
+                card_id=UUID(a["question"]).int, due=time)
+            card, log = scheduler.review_card(card, Rating[rating], time, int(item["seconds"] * 1000))
+            event = dict(card=card.to_dict(), log=log.to_dict(), config=scheduler.to_dict(),
+                         version=version("fsrs"))
+            self.db.execute("INSERT INTO reviews VALUES(?,?)", (a["id"], json.dumps(event)))
+        s["position"] += 1
+        if s["position"] == len(s["queue"]):
+            s.update(done=True, ended=time.isoformat())
+        else:
+            s["item"] = self._begin(s["queue"][s["position"]], time)
+
+    def summary(self, sid: str) -> dict:
+        records = self.attempts(sid)
+        topics = Counter()
+        grades = defaultdict(Counter)
+        for a in records:
+            if a["grade"]:
+                grades[a["cohort"]][a["grade"]] += 1
+            if weak(a):
+                topics.update(self.question(a)["topics"])
+        return dict(attempted=sum(bool(a["grade"]) for a in records),
+                    skipped=sum(a["kind"] == "Skip" for a in records),
+                    revealed=sum(bool(a["revealed"]) for a in records),
+                    seconds=round(sum(a["seconds"] for a in records)),
+                    hints=sum(len(a["hints"]) for a in records), grades=dict(grades),
+                    topics=dict(topics), due=sorted(c.due.isoformat() for c in self.cards().values()))
+
+
+def validate_practice(tables: dict, rows: list[dict]) -> None:
+    """Reject inconsistent revision pointers and unusable scheduler state before restore."""
+    refs = {(r["id"], r["revision"]) for r in rows}
+    slots = {}
+    rated = set()
+    logged = set()
+    try:
+        for sid, done, raw in tables["sessions"]:
+            s = json.loads(raw)
+            check(s["id"] == sid and s["done"] == done and s["mode"] in MODES, "Invalid session.")
+            for ref in s["queue"]:
+                pointer = (ref["question"], ref["revision"])
+                check(pointer in refs and ref["id"] not in slots, "Invalid session revision.")
+                slots[ref["id"]] = (sid, *pointer)
+            if not done:
+                item = s["item"]
+                check(all(item[k] == v for k, v in s["queue"][s["position"]].items()),
+                      "Invalid session position.")
+        for key, sid, question, revision, raw in tables["attempts"]:
+            a = json.loads(raw)
+            check(slots[key] == (sid, question, revision) == (a["session"], a["question"], a["revision"])
+                  and key == a["id"] and revision == a["solution_revision"], "Invalid attempt lineage.")
+            if a["rating"]:
+                rated.add(key)
+        for key, raw in tables["reviews"]:
+            event = json.loads(raw)
+            card = Card.from_dict(event["card"])
+            check(card.card_id == UUID(slots[key][1]).int and card.due.tzinfo, "Invalid scheduler data.")
+            logged.add(key)
+        check(rated == logged, "Missing or unexpected review.")
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError) as exc:
+        raise ValueError("Inconsistent practice backup.") from exc

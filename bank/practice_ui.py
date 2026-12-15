@@ -1,0 +1,136 @@
+"""Streamlit views for one local untimed session at a time."""
+from typing import Callable
+
+import streamlit as st
+
+from bank.model import companies, status
+from bank.practice import ERRORS, GRADES, MODES, RATINGS, Practice, hints
+
+FILTERS = dict(topics="Topic", skills="Skill", tracks="Career track", techniques="Technique",
+               companies="Reviewed company", type="Question type", difficulty="Difficulty")
+
+
+def reference(q: dict, render: Callable) -> None:
+    state = status(q)
+    if state in ("missing", "unverified"):
+        st.warning("Reference · " + state.upper())
+    else:
+        st.caption("Reference · " + state + " by user")
+    for key, title in [("canonical", "Short answer"), ("solution", "Explanation / derivation"),
+                       ("answer_notes", "Sample response"), ("rubric", "Evaluation rubric"),
+                       ("alternatives", "Other approaches"), ("mistakes", "Common mistakes"),
+                       ("citations", "References")]:
+        if q.get(key):
+            st.caption(title)
+            render(q[key])
+
+
+def report(service: Practice, sid: str) -> None:
+    result = service.summary(sid)
+    st.subheader("Session summary")
+    st.write(" · ".join(f"{key.title()} {result[key]}" for key in
+                        ("attempted", "revealed", "skipped", "hints", "seconds")))
+    st.caption("Reveals include comparisons. Self-assessment only. Small samples and repeats cannot establish mastery.")
+    for group, counts in result["grades"].items():
+        st.text(f"{group} · {sum(counts.values())} rated · " +
+                " · ".join(f"{k} {n}" for k, n in counts.items()))
+    if result["topics"]:
+        st.text("Topics to revisit · " + ", ".join(f"{k} ({n})" for k, n in result["topics"].items()))
+    if result["due"]:
+        st.caption("Next scheduled reviews across your bank · UTC")
+        for date in result["due"][:5]:
+            st.text(date[:16].replace("T", " "))
+
+
+def practice(service: Practice, rows: list[dict], render: Callable) -> None:
+    s = service.session()
+    st.subheader("Practice · untimed")
+    if not s:
+        st.caption("Only active questions are eligible. Mixed rotates due, new and other questions.")
+        mode = st.selectbox("Mode", MODES)
+        limit = st.number_input("Maximum questions", 1, 500, 5)
+        filters = {}
+        with st.expander("Narrow the session"):
+            for field, name in FILTERS.items():
+                choices = set()
+                for r in rows:
+                    q = r["data"]
+                    values = companies(q) if field == "companies" else q[field]
+                    choices.update(values if isinstance(values, list) else [values])
+                filters[field] = st.selectbox(name, sorted(choices - {""}), index=None, placeholder="All")
+        if st.button("Start practice", type="primary"):
+            service.start(mode, filters, limit)
+            st.rerun()
+        completed = service.completed()
+        if completed:
+            sid = st.selectbox("Past sessions", completed,
+                               format_func=lambda k: service.session(k)["started"][:19] + " · " + k[:6])
+            report(service, sid)
+        return
+
+    item = s["item"]
+    key = item["id"]
+    q = service.question(item)
+    st.caption(f"{s['mode']} · {s['position'] + 1} of {len(s['queue'])} · {item['cohort']}")
+    render(q["prompt"])
+    for hint in hints(q)[:len(item["hints"])]:
+        render(hint)
+
+    def send(action: str, **fields: object) -> None:
+        service.act(s, action, **fields)
+        st.rerun()
+
+    if not item["submitted"]:
+        if not item["running"]:
+            st.info("Paused. Your draft is saved.")
+            if st.button("Resume", key="resume"+key):
+                send("Resume")
+            if st.button("End session and discard unfinished draft", key="end"+key):
+                send("End")
+            return
+        st.caption("Save draft before refreshing. Pause excludes time away. Hints count as assistance.")
+        with st.form(key, enter_to_submit=False):
+            answer = st.text_area("Your answer", item["answer"])
+            why = st.text_area("Briefly, why?", item["why"])
+            work = st.text_area("Intermediate work (optional)", item["work"])
+            actions = [("Submit", "Submit answer"), ("Hint", "Next hint"), ("Save", "Save draft"),
+                       ("Pause", "Pause"), ("Skip", "Skip"), ("Unable", "Unable to solve"),
+                       ("Reveal", "Reveal without attempt")]
+            for action, title in actions:
+                if st.form_submit_button(title, type="primary" if action == "Submit" else "secondary",
+                                         disabled=action == "Hint" and len(item["hints"]) >= len(hints(q))):
+                    send(action, answer=answer, why=why, work=work)
+        return
+    if not item["revealed"]:
+        st.success("Response saved and locked.")
+        if st.button("Compare with reference", key="compare"+key):
+            send("Compare")
+        return
+
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Your response")
+        for field in ("answer", "why", "work"):
+            if item[field]:
+                render(item[field])
+        st.caption(f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
+    with right:
+        st.subheader("Reference")
+        reference(q, render)
+    if item["kind"] == "Reveal":
+        st.info("No grade or schedule change for a reveal without an attempt.")
+        if st.button("Continue", key="continue"+key):
+            send("Rate")
+        return
+    with st.form("rate"+key, enter_to_submit=False):
+        st.caption("Self-assessment only. Use rubric fit for open-ended responses. Recall controls scheduling separately.")
+        grade = st.selectbox("Self-rated correctness", GRADES, index=None)
+        confidence = st.selectbox("Confidence (1 low to 5 high)", range(1, 6), index=None)
+        errors = st.multiselect("Errors", ERRORS)
+        assisted = st.checkbox("I used outside help or other hints")
+        transfer = st.checkbox("This was a transfer or variation exercise")
+        rating = st.selectbox("FSRS recall", RATINGS, index=None,
+                              help="Again = forgot, Hard = effortful, Good = recalled, Easy = effortless.")
+        if st.form_submit_button("Record self-assessment", type="primary"):
+            send("Rate", grade=grade, confidence=confidence, errors=errors,
+                 assisted=assisted, transfer=transfer, rating=rating)

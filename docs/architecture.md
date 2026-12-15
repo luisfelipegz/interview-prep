@@ -15,7 +15,7 @@ Assume one learner on one computer, initially macOS, using a trusted OS account.
 | Streamlit | Short path to forms, Markdown, math, code blocks and charts in Python | Script reruns can duplicate submissions or reset timers. Persist session state and use unique submission IDs. Revisit a native desktop UI if browser use or keyboard workflows prove limiting. |
 | SQLite through Python's standard library | Transactions, constraints and joins suit source links and attempt history | Serialize short writes. Reassess storage before simultaneous multi-user or cross-device editing. |
 | Markdown text in SQLite plus versioned JSON | One authoritative store and readable snapshots with stable relationships | External edits require validated import. Avoid automatic two-way file sync and its conflict rules. |
-| Maintained FSRS implementation, evaluated in the practice phase | Reuse scheduling logic and keep review history portable | Ratings need calibration across problem types. Pin the selected version and compare schedules on fixed histories before upgrades. |
+| Local fsrs 6.3.4 | Reuse scheduling logic and keep review history portable | Ratings need calibration across problem types. Pin the selected version and compare schedules on fixed histories before upgrades. |
 
 Python, Streamlit and SQLite are approved. Confirm future major dependencies before installation. Start with standard-library unittest and temporary databases. Add UI testing alongside the first screen.
 
@@ -53,3 +53,14 @@ Similarity uses an inverted index of concepts with case and whitespace normaliza
 Planning resolves approved categories and simulates decisions in input order. A link or merge targets an existing record or an earlier created entry to avoid cycles among new drafts. Final approval checks the reviewed snapshot inside an immediate SQLite transaction, reruns the plan, takes a consistent pre-write backup and appends revisions. A stale baseline requires review again. JSON bank transfer remains a separate validated history-preserving operation.
 
 Database v2 adds a taxonomy table. A v1 database is backed up before schema upgrade. Restore and bank import accept v1 and v2. Category changes append revisions without rewriting historical payloads. Whole-bank reads simplify validation and conflict detection at personal scale. Large histories and batches with many shared concepts increase memory and matching time. Measure these before adopting a persistent index or more complex synchronization.
+
+
+## Practice and scheduling
+
+The practice service owns selection, durable progress and the clock. The Streamlit view renders one prompt and only the requested hints. The locked response is persisted before the separate comparison action. The UI never renders reference widgets during the answering phase. There is one open session per local bank. Save or pause persists drafts and pause excludes idle time. Completed sessions can be revisited for summary counts.
+
+A session pins the entire queue to existing revisions. Every action checks the expected session under a SQLite write lock. A stable item UUID identifies a submission. Retried finalization cannot advance the next item. The attempt, optional scheduler event and cursor change commit together. Errors roll back all three. The bank snapshot format stays separate from private practice data.
+
+The scheduler uses fsrs 6.3.4 with its default parameters, 0.9 desired retention, learning steps of 1 and 10 minutes, a 10-minute relearning step and fuzzing disabled. Create a card at the first rated review using the question UUID as an integer. Feed only the explicitly selected recall rating, UTC review time and response milliseconds to FSRS. The latest event stores the resulting card. Due means due time at or before now. Skipping or revealing without attempting leaves the schedule untouched. The user can separately mark transfer, assistance, confidence and correctness. No automated grading is involved.
+
+One card follows a question across revisions. Substantially different prompts should be new questions. Schedules are not automatically reset on edits. Weak-topic counts only describe the current session. No external model, archive reader or Job Scout service participates.

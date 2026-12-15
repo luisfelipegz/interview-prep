@@ -2,15 +2,23 @@
 
 This is a target model. Introduce only the records needed for each [milestone](roadmap.md). Use stable UUIDs for portable entities, UTC timestamps for events, explicit units, and null for unknown measurements. Use foreign keys and unique link pairs. Store schema migration number, interchange version and taxonomy version independently.
 
-## Physical model for version 2
+## Physical model for version 3
 
 Question UUIDs own immutable, numbered revision rows with UTC timestamps and JSON payloads inside SQLite. The pair of question ID and revision number is the future attempt reference. The latest number determines current state including archive status. Each revision snapshots all fields including ordered sources with company lists, confidence and evidence, career tracks, answer notes, reusable story keys, optional priority and target interview text. A target is never evidence of an interview question.
 
 Type, topic, subtopic, skill, technique, track and story names are extensible values collected from history. Their identity is the dimension and case-folded label. Use qualified subtopic names where context matters. Story keys can later acquire full story records. Keep existing keys when adding concept mastery and aliases. The taxonomy table stores a validated list of dimension, name, aliases and archived status. The UI also derives choices from seeds and existing revision labels. Renames and merges preserve previous names as aliases and append revisions to affected questions. Archiving blocks new assignments without deleting associations.
 
-Optional originals hold private text excerpts or JSON strings. Optional links contain UUIDs of related questions. The library resolves reverse links from current revisions. A merge preserves the target UUID and combines labels and distinct evidence in one resulting revision per changed target per batch. No separate source question is created for a merged draft. Future FSRS state belongs to questions and review events, separate from content.
+Optional originals hold private text excerpts or JSON strings. Optional links contain UUIDs of related questions. The library resolves reverse links from current revisions. A merge preserves the target UUID and combines labels and distinct evidence in one resulting revision per changed target per batch. No separate source question is created for a merged draft. FSRS state belongs to question IDs and review events, separate from content.
 
 Use any combination of type and facets for quantitative, coding, ML, data science, physics, research, experimental design, behavioral, HR and other domains. The tables below describe logical entities and future normalization, including separate source and story records.
+
+## Practice storage in SQLite v3
+
+- Revision payloads optionally add canonical, rubric, citations and verification alongside solution, answer_notes, mistakes, alternatives and line-separated hints. Missing and unverified are the safe defaults for older records. Verification records human judgment only.
+- Sessions contain a UUID, completion flag and JSON state with mode, filters, UTC timestamps, ordered revision pointers, cohort, item IDs, cursor and pending response. A partial unique index limits open sessions to one.
+- Attempts use the item UUID as primary key with foreign keys to session and question revision. The solution revision equals the pinned question revision. The payload freezes response, reasoning, work, start, submission, reveal, hint and completion times, elapsed seconds, mode, outcome, self-grade, assistance, confidence, errors, recall and cohort.
+- Reviews use the attempt ID as primary and foreign key. Each entry stores FSRS version, settings, log and resulting card. The latest inserted review per question supplies the durable schedule. SQLite triggers reject updates to attempts and reviews.
+- Full backup restore checks foreign keys, revision pointers and review coverage. Restoring v1 or v2 starts with empty practice tables. Bank-only JSON remains version 2 with optional reference fields.
 
 ## Bank and evidence
 
@@ -54,7 +62,7 @@ Keep attempts as the source of truth. Derive summaries from the revision shown a
 
 ## Portable formats and future skill exchange
 
-Private bank JSON v2 adds the taxonomy to v1, which contains a format marker, version and complete revision rows including embedded content, terms, sources and claims. Validate IDs and references before writing. Identical imports are idempotent. Reject conflicting IDs with a preview and reject unsupported versions without changing stored records. Bank export excludes attempts and stories. Full recovery uses the database backup.
+Private bank JSON v2 adds the taxonomy to v1, which contains a format marker, version and complete revision rows including embedded content, terms, sources and claims. Validate IDs and references before writing. Identical imports are idempotent. Reject conflicting IDs with a preview and reject unsupported versions without changing stored records. Bank export includes story keys and answer notes but excludes private practice records. Full recovery uses the database backup.
 
 Reserve a separate UTF-8 JSON file contract for a future manual exchange. This illustrative proposal has no dependency on Job Scout internals.
 

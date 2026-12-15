@@ -29,12 +29,19 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 - Suggest categories from local aliases and rules. Permit correction before save. Flag a duplicate for review and preserve manual choices on reimport.
 - Cancel a preview and simulate an invalid batch. Both leave the bank unchanged. Confirm an accepted batch writes only selected records.
 
-## 3. Practice and scheduling
+## 3. Practice, reference solutions and scheduling (implemented)
 
-- Start topic, company, track, seeded random and mixed cumulative sessions. Check filters, empty queues and reproducibility. Include both unseen and due items when available.
-- Hide answers by default. Reveal one hint at a time. Record active time, confidence, independence, errors, outcome and rating. Resume after interruption without duplicate submissions.
-- Evaluate and approve a maintained scheduler. Test due dates and rating transitions against fixed histories with a controlled clock. Replay events after restart and verify equivalent state.
-- Review a template variation that changes an assumption and requires explaining its effect. Confirm it belongs to the original family and carries independent provenance.
+- Start untimed filtered, random, due, unseen, weak and mixed sessions. Compare first exposures, repeated recall and explicitly flagged transfer separately.
+- Edit and verify references, including rubrics. Reveal hints progressively and compare a locked response and reasoning against the pinned solution revision.
+- Resume saved drafts and submitted responses. Verify retry safety, interrupted writes, migration rollback and complete backup recovery.
+- Persist separate self-grades and recall ratings. Check FSRS at deterministic UTC boundaries and review cautious summaries.
+
+## 3.5. Historical ChatGPT archive recovery and ingestion (deferred)
+
+- Keep archives and extracted files outside Git. Inspect a user-selected export read-only. Treat available recollections and excerpts as incomplete evidence and flag reconstructions.
+- Filter selected conversations, redact unrelated personal material and preserve speaker, timestamps, identifiers and exact retained wording. Never infer missing premises, companies or unavailable screenshot evidence.
+- Separate assistant practice examples from personal interview recollections. Associate answers only with supporting turns. Keep uncertain solutions unverified.
+- Send candidates through the existing review, correction and duplicate-resolution workflow. Require explicit approval before writing. Verify cancellation leaves the bank unchanged.
 
 ## 4. Analytics and weak-topic practice
 

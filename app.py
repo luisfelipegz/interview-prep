@@ -11,7 +11,9 @@ from bank.model import (CONFIDENCE, FACETS, ORIGINS, STATUS, blank, companies,
 from bank.store import Bank, current, parse
 from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary, values
-from bank.model import validate
+from bank.model import validate, status, VERIFICATION
+from bank.practice import Practice
+from bank.practice_ui import practice, reference
 
 st.set_page_config(page_title="Interview Prep", layout="wide")
 ROOT = Path(os.environ.get("INTERVIEW_PREP_HOME",
@@ -55,10 +57,11 @@ def show(row: dict) -> None:
     for k in ("type", "difficulty", "priority", "target", *FACETS):
         if q[k]:
             st.text(f"{label(k)} · " + (", ".join(q[k]) if isinstance(q[k], list) else q[k]))
-    for k in ("hints", "solution", "alternatives", "mistakes", "answer_notes"):
-        if q[k]:
-            with st.expander(label(k)):
-                render(q[k])
+    if q["hints"]:
+        with st.expander("Hints"):
+            render(q["hints"])
+    with st.expander("Reference · " + status(q)):
+        reference(q, render)
     for s in q["sources"]:
         state = "Reviewed" if s["reviewed"] else "Unreviewed"
         st.text(" · ".join([s["origin"], s["confidence"], state, *s["companies"]]))
@@ -98,6 +101,10 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
             data["priority"] = st.text_input("Preparation priority", q["priority"])
             data["target"] = st.text_input(label("target"), q["target"])
         with st.expander("Hints, solutions and behavioral notes"):
+            st.caption("Write one non-spoiler hint per line. For HR or behavioral questions use a sample and rubric.")
+            data["canonical"] = st.text_area("Short answer", q.get("canonical", ""))
+            data["rubric"] = st.text_area("Evaluation rubric", q.get("rubric", ""))
+            data["citations"] = st.text_area("Solution citations", q.get("citations", ""))
             for k in ("hints", "solution", "alternatives", "mistakes", "answer_notes"):
                 data[k] = st.text_area(label(k), q[k])
         count = st.session_state.get(prefix, max(1, len(q["sources"])))
@@ -122,6 +129,16 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                 if origin or names or url or reference or reviewed:
                     data["sources"].append(dict(origin=origin, confidence=confidence,
                         reference=reference, url=url, companies=names, reviewed=reviewed))
+        with st.expander("Verify reference · " + status(q)):
+            st.caption("Changed answers reset to unverified. Only confirm after checking the reference yourself.")
+            decision = st.selectbox("Manual verification", ["Automatic default", *VERIFICATION[1:]])
+            changed = any(q.get(k, "") != data[k] for k in
+                          ("prompt", "solution", "canonical", "rubric", "citations", "alternatives",
+                           "mistakes", "answer_notes", "hints"))
+            data["verification"] = decision if decision != "Automatic default" else (
+                "unverified" if changed else status(q))
+            if status(data) == "missing":
+                data["verification"] = "missing"
         more = st.form_submit_button("Add another source")
         save = st.form_submit_button("Apply edits" if item else "Save question", type="primary")
     if more:
@@ -159,6 +176,7 @@ def transfer(bank: Bank, rows: list[dict]) -> None:
         if st.button("Merge without overwriting"):
             reset(f"Added {bank.merge(raw)} revisions.")
     st.subheader("Local recovery")
+    st.caption("SQLite backups include private practice history. JSON and Markdown cover the bank only.")
     st.text(str(ROOT))
     if st.button("Create backup"):
         st.success(bank.backup().name)
@@ -334,9 +352,14 @@ def main(bank: Bank) -> None:
     st.title("Interview Prep")
     if message := st.session_state.pop("message", ""):
         st.success(message)
-    page = st.sidebar.radio("Workspace", ["Library", "Add question", "Bulk import", "Taxonomy", "Data"])
+    if "workspace" not in st.session_state:
+        st.session_state.workspace = "Practice" if Practice(bank.db).session() else "Library"
+    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Add question", "Bulk import", "Taxonomy", "Data"],
+                            key="workspace")
     rows = bank.rows()
-    if page == "Bulk import":
+    if page == "Practice":
+        practice(Practice(bank.db), current(rows), render)
+    elif page == "Bulk import":
         review(bank, rows)
     elif page == "Taxonomy":
         taxonomy(bank.vocabulary(rows), bank)
