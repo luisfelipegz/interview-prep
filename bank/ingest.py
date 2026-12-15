@@ -6,7 +6,7 @@ from copy import deepcopy
 from math import sqrt
 from uuid import uuid4
 
-from bank.model import FACETS, REFERENCE, blank, check, validate
+from bank.model import ValidationError, FACETS, REFERENCE, blank, check, validate
 from bank.store import current, duplicates, now, unique_keys
 from bank.taxonomy import Vocabulary
 
@@ -83,7 +83,7 @@ def extract(text: str, structured: bool = False) -> list[dict]:
             original.encode()
             item["data"] = q
         except ValueError as exc:
-            item.update(action="Reject", error=str(exc), original=original.encode(errors="replace").decode())
+            item.update(action="Reject", error=str(exc) if isinstance(exc, ValidationError) else "Invalid entry.", original=original.encode(errors="replace").decode())
         result.append(item)
     return result
 

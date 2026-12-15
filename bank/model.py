@@ -26,9 +26,13 @@ def blank() -> dict:
             "status": "Draft", "sources": [], "type": "Conceptual"}
 
 
+class ValidationError(ValueError):
+    """Fixed, user-safe validation messages. Never include input values."""
+
+
 def check(condition: object, message: str) -> None:
     if not condition:
-        raise ValueError(message)
+        raise ValidationError(message)
 
 
 def labels(values: list) -> None:

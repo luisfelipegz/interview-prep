@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+if [ -x .venv/bin/python ]; then
+    exec .venv/bin/python -I tools/check_privacy.py "$@"
+elif [ -x .venv/Scripts/python.exe ]; then
+    exec .venv/Scripts/python.exe -I tools/check_privacy.py "$@"
+else
+    exec python3 -I tools/check_privacy.py "$@"
+fi

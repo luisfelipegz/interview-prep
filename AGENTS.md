@@ -2,12 +2,13 @@
 
 ## Scope and workflow
 
-- Milestone 4 adds local performance analytics and rubric self-evaluations. Follow [the roadmap](docs/roadmap.md). Keep capture quick and categories editable. Defer adaptive study planning and AI.
+- Maintain the public software and private user-data boundary. Milestone 5 is deferred. Follow [the roadmap](docs/roadmap.md). Keep capture quick and categories editable. Defer adaptive study planning and AI.
 - SQLite owns the bank. Preserve immutable revisions, evidence, stable identifiers and lossless private JSON round trips. Markdown notes are draft input. Markdown exports are reading copies. Test rollback and recovery before changing storage.
 - Propose a plan before nontrivial changes. Explain significant decisions, trade-offs, and departures from [the architecture](docs/architecture.md).
 - Keep changes small and focused. Ask before adding major dependencies. Prefer maintained libraries for established algorithms.
 - Keep Job Scout independent. Do not access its files, modify it, or connect the applications under this plan.
-- For future milestones, make meaningful commits as features are completed. After validation and a privacy review, push main only to the verified private GitHub repository luisfelipegz/interview-prep via origin. Stop if ownership or visibility cannot be verified. Never publish publicly or include personal databases, practice records, historical archives or chat exports.
+- The software repository is public. Keep this privacy milestone local pending explicit final review. Do not change visibility, publish, rewrite history or force-push. After owner approval, use ordinary commits and pushes to the verified project origin after validation and privacy review.
+- Never include user data in source, tests, examples, fixtures, documentation, screenshots, issues, CI output or Git history. Use only synthetic or appropriately licensed public material. Do not add a license without owner approval.
 
 ## Analytics safeguards
 
@@ -39,6 +40,13 @@
 - Preserve stable IDs and source history. Require evidence for company claims. Label generated examples as synthetic. Never run code from question content.
 - Add automated tests for new functionality. Use synthetic fixtures, temporary databases, seeded sampling and an injectable clock where relevant. Test migrations and export compatibility when changing persistence.
 - Run relevant tests before reporting completion. Report commands, results, and anything unverified. Run .venv/bin/python -m unittest discover -v.
+
+## Public source and private storage
+
+- Route all application-owned persistence through bank/storage.py. Use a dedicated absolute user data directory outside any checkout. Keep SQLite files, journals, backups, private exports, review state and any future resources or attachments there. Never fall back to the working directory on error.
+- Keep imports in memory until approval or explicit private staging. Never execute input, log payloads or exception values, fetch embedded resources, collect telemetry or upload user content. Use fixed user-safe errors. No public tests may depend on a developer account or personal files.
+- Before committing, inspect staged names and contents, run the full suite and run `python -I tools/check_privacy.py --history` with the project interpreter. Keep Git hooks enabled and CI read-only. Review changes to the public inventory explicitly. Checks are heuristic and cannot guarantee absence of confidential prose.
+- If sensitive history is found, stop. Report paths and commit IDs privately without quoting secrets. Preserve evidence and obtain approval before history changes. Visibility changes cannot guarantee recovery of prior copies.
 
 ## Privacy and review
 

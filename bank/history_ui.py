@@ -10,6 +10,7 @@ from bank.history_review import APPROVED, DECISIONS, Reviews, digest, approved
 from bank.ingest import review_matches
 from bank.model import check
 from bank.store import Bank, current
+from bank.storage import save_export
 
 
 def describe(doc: dict) -> str:
@@ -325,12 +326,9 @@ def historical(bank: Bank, rows: list, editor: Callable) -> None:
         report = queue.audit(key)
         st.write(report["totals"])
         st.caption(f"Flagged for follow-up · {report['needs_review']}")
-        st.download_button(
-            "Download private audit",
-            json.dumps(report, indent=2),
-            "history-audit.json",
-            "application/json",
-        )
+        if st.button("Save private audit"):
+            saved = save_export(bank.folder, "history-audit", json.dumps(report, indent=2).encode())
+            st.success("Saved in private exports · " + saved.name)
     open_batches = queue.batches()
     if open_batches:
         key = st.selectbox(

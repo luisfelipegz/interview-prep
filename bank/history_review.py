@@ -2,12 +2,12 @@
 
 import json
 from hashlib import sha256
-from pathlib import Path
 from uuid import uuid4
 
 from bank.ingest import plan
 from bank.model import check
 from bank.store import Bank, now, snapshot
+from bank.storage import database_path
 
 APPROVED = ("Create", "Merge", "Link")
 DECISIONS = ("Pending", *APPROVED, "Skip", "Reject")
@@ -88,11 +88,7 @@ class Reviews:
     def __init__(self, bank: Bank):
         self.bank = bank
         self.db = bank.db
-        path = (bank.folder / "historical-reviews.sqlite3").resolve()
-        check(
-            not path.is_relative_to(Path(__file__).resolve().parents[1]),
-            "Use a private application data directory outside the repository.",
-        )
+        path = database_path(bank.folder, "historical-reviews.sqlite3", create=True)
         if "history" not in [row[1] for row in self.db.execute("PRAGMA database_list")]:
             self.db.execute("ATTACH DATABASE ? AS history", (str(path),))
             self.db.execute("PRAGMA history.secure_delete=ON")

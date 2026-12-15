@@ -111,3 +111,17 @@ The main schema stays at v3 and the bank interchange format stays at v2. Each hi
 A short answer is populated only from labeled assistant or summary material. Other explanation text remains in solution. Possible contradictions suppress the short answer. Optional discussion_only lists user message IDs containing explicit difficulty statements. It creates no attempt, grade, mastery estimate or scheduler event.
 
 The local historical-reviews.sqlite3 sidecar contains batches keyed by UUID, updated UTC timestamp, bank digest, items and audit. Each pending item stores candidate fields, selected excerpt data, action and optional target. Finalization clears items and retains a receipt with candidate and target IDs, affected revision numbers, decision counts and unresolved flags. Linked creations have a separate count. An unresolved evidence flag may coexist with an approved outcome. Receipts and pending reviews do not enter bank exports or the practice engine.
+
+## Public definitions and private records
+
+Only schema and migration code belong in version control. No SQLite file is a distribution artifact. The privacy boundary changes file placement and validation without changing schema v3 or bank JSON v2.
+
+| Private artifact | Contents and lifetime |
+| --- | --- |
+| bank.sqlite3 and SQLite siblings | Revisions, sources, private notes, taxonomy, sessions, attempts and review events. Preserved across restart. |
+| historical-reviews.sqlite3 and siblings | Selected drafts and audit receipts. Separate from full bank restore. |
+| snapshot-*.sqlite3 | Private bank recovery copies. Preserve and rotate manually. |
+| exports/ | Private bank JSON, reading copies and audit JSON. New generated name on each save. |
+| Memory only | Unselected source scans, unapproved bulk drafts, query scratch and dashboard projections. |
+
+Any future persisted analytics, original file attachments or learning resources must use the same protected root. Source files selected by the user remain external. Treat every user-generated export as confidential even when it lacks question text.

@@ -1,8 +1,6 @@
 """Local question bank. Run from the repository root."""
 import json
-import os
 import sqlite3
-from pathlib import Path
 from typing import Callable
 
 import streamlit as st
@@ -10,6 +8,8 @@ import streamlit as st
 from bank.model import (CONFIDENCE, FACETS, ORIGINS, STATUS, blank, companies,
                         markdown, matches)
 from bank.store import Bank, current, parse
+from bank.storage import data_home, save_export
+from bank.model import ValidationError
 from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary, values
 from bank.model import validate, status, VERIFICATION
@@ -19,8 +19,6 @@ from bank.history_ui import historical
 from bank.practice_ui import practice, reference
 
 st.set_page_config(page_title="Interview Prep", layout="wide")
-ROOT = Path(os.environ.get("INTERVIEW_PREP_HOME",
-                           Path.home() / "Library/Application Support/Interview Prep"))
 DEFAULTS = {
     "type": ["Conceptual", "Quantitative", "Coding", "Technical", "Research",
              "Experimental design", "Behavioral", "HR", "Case study"],
@@ -172,9 +170,11 @@ def reset(message: str, finish_batch: bool = False) -> None:
 
 def transfer(bank: Bank, rows: list[dict]) -> None:
     st.subheader("Export and import")
-    st.warning("Private files include evidence and answer notes. Keep downloads in protected storage.")
-    st.download_button("JSON · all revisions", bank.export(), "bank.json", "application/json")
-    st.download_button("Markdown · current versions", markdown(current(rows)), "bank.md", "text/markdown")
+    st.caption("Exports include private evidence and notes. Files are saved in the private exports folder.")
+    if st.button("Save JSON · all revisions"):
+        st.success(save_export(bank.folder, "bank", bank.export()).name)
+    if st.button("Save Markdown · current versions"):
+        st.success(save_export(bank.folder, "questions", markdown(current(rows)).encode()).name)
     upload = st.file_uploader("Merge a bank JSON file", type="json")
     if upload:
         raw = upload.getvalue()
@@ -184,10 +184,11 @@ def transfer(bank: Bank, rows: list[dict]) -> None:
             reset(f"Added {bank.merge(raw)} revisions.")
     st.subheader("Local recovery")
     st.caption("SQLite backups include private practice history. JSON and Markdown cover the bank only.")
-    st.text(str(ROOT))
+    if st.checkbox("Show private storage location"):
+        st.text(str(bank.folder))
     if st.button("Create backup"):
         st.success(bank.backup().name)
-    choices = sorted(ROOT.glob("snapshot-*.sqlite3"), reverse=True)
+    choices = sorted(bank.folder.glob("snapshot-*.sqlite3"), reverse=True)
     if choices:
         path = st.selectbox("Backup", choices, format_func=lambda p: p.name)
         confirmed = st.checkbox("Replace the entire bank and keep a safety backup", key=path.name)
@@ -414,12 +415,20 @@ def main(bank: Bank) -> None:
                 st.text(f"Related · {r['data']['title']} · {r['id'][:8]}")
 
 
-bank = Bank(ROOT)
-try:
-    main(bank)
-except ValueError as exc:
-    st.error(str(exc) if type(exc) is ValueError else "Invalid file encoding or JSON.")
-except (OSError, sqlite3.Error, RecursionError):
-    st.error("Could not complete the operation. Check file permissions, format and database availability.")
-finally:
-    bank.db.close()
+def run() -> None:
+    try:
+        bank = Bank(data_home())
+        try:
+            main(bank)
+        finally:
+            bank.db.close()
+    except ValidationError as exc:
+        st.error(str(exc))
+    except (ValueError, OSError, sqlite3.Error, RecursionError):
+        st.error("Check the file format, private directory and database permissions.")
+    except Exception:
+        # Streamlit logs unhandled exception text, which can contain uploaded data.
+        st.error("Operation failed. Check the input and local configuration.")
+
+
+run()

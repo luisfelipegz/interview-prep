@@ -73,3 +73,10 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 ## Deferred exploration
 
 After the text workflows are stable, evaluate screenshot and document parsing against reviewed drafts. Measure extraction errors on formulas and code before permitting imports. For spoken practice and mock interviews, first define consent, recording location, deletion controls and scoring criteria. No recording or external processing is in the current scope.
+
+## Public software and private content checkpoint before Milestone 5
+
+- Audit available Git objects and remote refs, public artifacts and configuration. Stop and report suspected historical exposure without rewriting history.
+- Require a fresh checkout to launch with an empty private bank. Verify cross-platform path selection, unsafe directory rejection, safe backups and review storage, no telemetry by default and synthetic test isolation.
+- Verify forced staging, binary disguises and prohibited paths fail offline checks. Exercise the full regression suite in a fresh environment.
+- Obtain owner approval before publishing audited changes. License selection is separate. Future work must preserve the same boundary for reference resources, study plans, model inputs and derived analytics.

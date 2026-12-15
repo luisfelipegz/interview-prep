@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from bank.model import check, validate
+from bank.storage import database_path, private_directory
 from bank.taxonomy import Vocabulary
 from bank.practice import SCHEMA, TABLES, validate_practice
 
@@ -87,9 +88,10 @@ def duplicates(rows: list[dict]) -> None:
 
 class Bank:
     def __init__(self, folder: Path):
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.folder = folder
-        self.db = sqlite3.connect(folder / "bank.sqlite3")
+        self.folder = private_directory(folder)
+        self.db = sqlite3.connect(database_path(self.folder, "bank.sqlite3", create=True))
+        self.db.execute("PRAGMA temp_store=MEMORY")
+        self.db.execute("PRAGMA trusted_schema=OFF")
         self.db.execute("PRAGMA foreign_keys=ON")
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
         check(version in (0, 1, 2, 3), "Unsupported database version.")
@@ -197,8 +199,10 @@ class Bank:
         return len(added)
 
     def backup(self) -> Path:
-        path = self.folder / f"snapshot-{now().replace(':', '-')}.sqlite3"
-        reader = sqlite3.connect(self.folder / "bank.sqlite3")
+        source = database_path(self.folder, "bank.sqlite3")
+        path = database_path(self.folder, f"snapshot-{now().replace(':', '-')}.sqlite3",
+                             create=True, exclusive=True)
+        reader = sqlite3.connect(source)
         dest = sqlite3.connect(path)
         try:
             reader.backup(dest)
@@ -209,7 +213,10 @@ class Bank:
         return path
 
     def restore(self, path: Path) -> None:
-        source = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        check(path.parent.resolve() == self.folder and path.name.startswith("snapshot-"),
+              "Select a trusted snapshot in the private data directory.")
+        path = database_path(self.folder, path.name)
+        source = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
         try:
             source.execute("PRAGMA trusted_schema=OFF")
             check(source.execute("PRAGMA user_version").fetchone() in ((1,), (2,), (3,))

@@ -1,23 +1,50 @@
 # Interview Prep
 
-A local question bank for technical, research, behavioral and HR interviews. Milestone 3 adds untimed practice, reference solutions and local FSRS scheduling. Milestone 3.5 adds approval-based historical recovery. Milestone 4 adds performance analytics and weakness identification.
+A local-first question bank, practice and analytics app for technical, research, behavioral and HR interviews. Bring your own material. An empty bank is a supported starting point.
 
-## Launch
+**Public software, private content.** This repository contains application code, migrations, documentation, safeguards and synthetic tests. Your questions, answers, stories, source excerpts, uploads, study material, practice history, reports and backups belong in private storage outside Git. The app does not require a GitHub login, a preloaded database, personal files or API keys. The project is publicly readable. An open-source license has not yet been approved.
 
-From this repository with the prepared virtual environment, run
+## Install and launch
 
-```sh
-.venv/bin/streamlit run app.py
-```
+Use Git and Python 3.13 with venv support. Copy the repository's HTTPS clone URL from GitHub's **Code** menu. Replace the URL placeholder below. Run the launch command from the checkout root so Streamlit uses the supplied loopback-only settings with usage statistics disabled. Installation needs package access. Study workflows run locally.
 
-Open http://127.0.0.1:8501 if the browser doesn't open automatically. Stop with Ctrl+C. Launch from the project root so Streamlit reads the loopback and telemetry settings. No account or API key is needed.
-
-For a fresh checkout, use Python 3.13 (tested on macOS) and install once before launching.
+### macOS and Linux
 
 ```sh
+git clone <repository-HTTPS-URL> interview-prep
+cd interview-prep
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run app.py
 ```
+
+### Windows PowerShell
+
+```powershell
+git clone <repository-HTTPS-URL> interview-prep
+Set-Location interview-prep
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Open http://127.0.0.1:8501 if your browser does not open. Stop with Ctrl+C. Subsequent launches only need the last command from the checkout root. Use **Add question** to save a draft. To practice, supply an actual source and mark the question Active.
+
+## Where private data lives
+
+| Platform | Default |
+| --- | --- |
+| macOS | `~/Library/Application Support/Interview Prep/` |
+| Windows | `%LOCALAPPDATA%\Interview Prep\` under your user profile |
+| Linux | `$XDG_DATA_HOME/interview-prep/` or `~/.local/share/interview-prep/` |
+
+The app creates the directory and an empty SQLite bank automatically on first use. Existing macOS banks remain in place. Before launching, you can set **INTERVIEW_PREP_HOME** to a dedicated absolute path. For example, on macOS or Linux use `export INTERVIEW_PREP_HOME="$HOME/.private-interview-prep"`. In PowerShell use `$env:INTERVIEW_PREP_HOME = Join-Path $env:LOCALAPPDATA 'Interview Prep Private'`. Changing this setting selects a different bank. It does not copy or delete files. For an older non-macOS installation using the previous macOS-style folder, select that existing directory explicitly or restore a trusted backup.
+
+Use **Data → Show private storage location** to check your active location. Paths inside the source tree or a detected Git checkout are refused even if ignored. On macOS and Linux the folder must be owned by you with no group or other permissions. Use a dedicated folder with mode 700. On Windows choose a local folder protected by your account's access controls. Do not use shared or cloud-synced storage. Each user should use a separate OS account or protected private folder.
+
+The bank holds complete questions, revisions, practice sessions, attempts and scheduling history. A second database holds historical reviews and receipts. Backups live beside the bank. Explicit JSON, Markdown and audit exports go to the private `exports` subdirectory using generated names. Original documents and archives remain where you selected them. Keep those originals, screenshots, attachments and any separately saved reports outside the checkout too.
+
+**Privacy limits.** The files are plaintext. Use a protected account, device encryption and protected backups. Do not expose the Streamlit server to a network, use a hosted instance with personal content, or share a browser session. Local storage does not authorize retaining assessment questions or submitting them to an external AI service. Check your confidentiality and assessment agreements first. Omit restricted material. Use synthetic examples when reporting a bug. Automated redaction and Git checks can miss confidential text inside allowed files.
 
 ## Performance analytics
 
@@ -40,7 +67,7 @@ Launch from the repository root with the supplied loopback configuration. Keep o
 3. Choose **Save selected records for private review**. This creates pending drafts in a local review database. Close and resume later through **Saved reviews**. Only saved edits and decisions survive a restart.
 4. Filter candidates by text or decision and review pages of 25. Compare exact or similar prompts. **Edit candidate and sources** uses the regular question editor. Check formulas, constraints, hints, solution status and company evidence. **Inspect and redact preserved evidence** controls the separate excerpts. Edits to either reset approval. Check both copies for sensitive information.
 5. Choose **Create**, **Merge**, **Link**, **Skip** or **Reject**, then **Save decision**. The first three require explicit consent for the candidate and excerpts. Merge adds evidence and labels to the target without replacing its answer. Link creates a separate related question. Resolve earlier pending entries before using them as targets. Multiple pending entries can be skipped together.
-6. Once every entry has a decision, choose **Preview approved changes**. Inspect the resulting revisions and flags before **Approve final historical import**. Changes commit atomically with a private audit. Skipped and rejected drafts are removed. The audit lists identifiers, decisions, revision numbers and unresolved evidence flags without conversation text. Download it from **Audit reports**. Identifiers remain private.
+6. Once every entry has a decision, choose **Preview approved changes**. Inspect the resulting revisions and flags before **Approve final historical import**. Changes commit atomically with a private audit. Skipped and rejected drafts are removed. The audit lists identifiers, decisions, revision numbers and unresolved evidence flags without conversation text. Use **Save private audit** under **Audit reports**. Identifiers remain private.
 7. To abandon a batch, choose **Discard this private batch permanently** and confirm deletion. Close and resume later keeps the batch. If the bank changes during review, refresh and approve again.
 
 ### Supported inputs and limitations
@@ -114,7 +141,7 @@ Optional string fields are title, type, difficulty, priority, target, hints, can
 4. Choose **Preview final import** to inspect counts and proposed revisions. Linked entries count as created. Skipped and rejected entries are excluded. **Approve final import** writes the batch atomically after creating a local recovery snapshot if anything changed. Use **Data** to restore the snapshot if needed. Restore replaces the full bank, including later edits.
 5. **Cancel batch** discards the review. Unapproved drafts live only in the browser session and Streamlit process. If the bank changes, refresh the review and verify your decisions again.
 
-**Privacy** — Redact before ingestion. Accepted entries retain original text or serialized source objects even after correction. Skipping a row does not remove material embedded in another entry. Keep snapshots and downloads private.
+**Privacy** — Redact before ingestion. Accepted entries retain original text or serialized source objects even after correction. Skipping a row does not remove material embedded in another entry. Keep snapshots and exports private.
 
 ## Taxonomy
 
@@ -122,18 +149,25 @@ Use **Taxonomy** to create, rename, merge, archive or restore categories and add
 
 ## Data and recovery
 
-SQLite is authoritative. The default private directory is ~/Library/Application Support/Interview Prep on macOS. Override INTERVIEW_PREP_HOME to select a dedicated local directory before launch. Keep it outside Git. Local files and downloads are plaintext. Protect the device and store a separate copy of backups on protected storage. There is no login or automatic backup rotation.
+SQLite is authoritative. The default private directory is ~/Library/Application Support/Interview Prep on macOS. Override INTERVIEW_PREP_HOME to select a dedicated local directory before launch. Keep it outside Git. Local files and exports are plaintext. Protect the device and store a separate copy of backups on protected storage. There is no login or automatic backup rotation.
 
-- **Data → JSON** downloads all questions and revisions including sources and private answer notes. This separate transfer path preserves identifiers and full history. Merge a trusted v1 or v2 snapshot into an empty or existing bank. Matching revisions are skipped. V2 includes the taxonomy. Conflicting taxonomy definitions abort the merge. Invalid history, conflicting revisions or duplicate prompts cancel the entire merge.
+- **Data → Save JSON** writes all questions and revisions including sources and private answer notes. This separate transfer path preserves identifiers and full history. Merge a trusted v1 or v2 snapshot into an empty or existing bank. Matching revisions are skipped. V2 includes the taxonomy. Conflicting taxonomy definitions abort the merge. Invalid history, conflicting revisions or duplicate prompts cancel the entire merge.
 - **Markdown** exports the latest versions, including archives, for reading. Treat Markdown as private and open it in a viewer that blocks external resources. Editing this file does not update SQLite.
 - **Create backup** saves a consistent snapshot beside the live database. Close other editing tabs before restoring. Select a snapshot, confirm replacement, and choose **Restore**. The previous bank is backed up first. To use an off-device backup, put a trusted snapshot-*.sqlite3 file in the private directory. If the live database cannot open, start with a fresh directory via INTERVIEW_PREP_HOME and restore there. Preserve the original files.
 
-## Development
+## Development and publication checks
+
+Review the [architecture](docs/architecture.md), [data model](docs/data-model.md), [roadmap](docs/roadmap.md) and [contributor instructions](AGENTS.md). Tests use temporary banks and synthetic examples. Do not submit real data in commits, issues, pull requests, CI logs or screenshots.
+
+After inspecting the scripts, enable the hooks **per clone** with `git config --local core.hooksPath .githooks`. If you already have hooks, integrate these checks with them. Use the virtual environment's Python executable for the following commands, substituting `.\.venv\Scripts\python.exe` in PowerShell.
 
 ```sh
 .venv/bin/python -m unittest discover -v
 .venv/bin/python -m pip check
 git status --short --branch --untracked-files=all
+git diff --cached --stat
+git diff --cached --check
+.venv/bin/python -I tools/check_privacy.py --history
 ```
 
-Tests use temporary banks and synthetic examples. Review the [architecture](docs/architecture.md), [data model](docs/data-model.md), [roadmap](docs/roadmap.md) and [contributor instructions](AGENTS.md). Git allows application and test Python modules, named docs and configuration. Review allowed files for personal content before staging. After validation, push reviewed commits only to the verified private origin. Keep personal data and chat archives outside version control.
+Check the staged diff locally as well. The pre-commit hook checks indexed files, including force-added files. The pre-push hook and GitHub Actions workflow also inspect fetched history. New public paths require a deliberate update to the file inventory and possibly the ignore rules. CI runs after GitHub receives content. Hooks can be bypassed. If a leak is suspected, stop publishing and report it privately. Preserve evidence and rotate exposed credentials. Changing visibility or rewriting Git history cannot recall existing copies.
