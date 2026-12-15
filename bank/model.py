@@ -17,7 +17,7 @@ def status(q: dict) -> str:
 
 STATUS = ("Draft", "Active", "Archived")
 ORIGINS = ("Personal interview", "Candidate report", "Memory reconstruction",
-           "Textbook", "Public practice", "AI generated", "Self authored")
+           "Textbook", "Public practice", "AI generated", "Self authored", "Study discussion", "Partial handoff")
 CONFIDENCE = ("Unknown", "Low", "Medium", "High")
 
 

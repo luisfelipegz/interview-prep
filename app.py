@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 from pathlib import Path
+from typing import Callable
 
 import streamlit as st
 
@@ -13,6 +14,7 @@ from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary, values
 from bank.model import validate, status, VERIFICATION
 from bank.practice import Practice
+from bank.history_ui import historical
 from bank.practice_ui import practice, reference
 
 st.set_page_config(page_title="Interview Prep", layout="wide")
@@ -68,7 +70,8 @@ def show(row: dict) -> None:
         st.text("\n".join(filter(None, [s["reference"], s["url"]])))
 
 
-def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None = None) -> None:
+def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None = None,
+         after_edit: Callable | None = None) -> None:
     vocab = bank.vocabulary(rows)
     q = item["data"] if item else previous["data"] if previous else blank()
     if not previous and not item and "Conceptual" not in vocab.names("type"):
@@ -148,6 +151,9 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
         if item:
             validate(data)
             item["data"] = vocab.resolve(data)
+            if after_edit:
+                after_edit()
+                return
             del st.session_state["edit_item"]
             st.rerun()
         key = bank.save(data, previous)
@@ -354,11 +360,13 @@ def main(bank: Bank) -> None:
         st.success(message)
     if "workspace" not in st.session_state:
         st.session_state.workspace = "Practice" if Practice(bank.db).session() else "Library"
-    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Add question", "Bulk import", "Taxonomy", "Data"],
+    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
                             key="workspace")
     rows = bank.rows()
     if page == "Practice":
         practice(Practice(bank.db), current(rows), render)
+    elif page == "Historical recovery":
+        historical(bank, rows, edit)
     elif page == "Bulk import":
         review(bank, rows)
     elif page == "Taxonomy":

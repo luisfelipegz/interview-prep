@@ -36,12 +36,15 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 - Resume saved drafts and submitted responses. Verify retry safety, interrupted writes, migration rollback and complete backup recovery.
 - Persist separate self-grades and recall ratings. Check FSRS at deterministic UTC boundaries and review cautious summaries.
 
-## 3.5. Historical ChatGPT archive recovery and ingestion (deferred)
+## 3.5. Historical ChatGPT archive recovery and ingestion (implemented)
 
 - Keep archives and extracted files outside Git. Inspect a user-selected export read-only. Treat available recollections and excerpts as incomplete evidence and flag reconstructions.
 - Filter selected conversations, redact unrelated personal material and preserve speaker, timestamps, identifiers and exact retained wording. Never infer missing premises, companies or unavailable screenshot evidence.
 - Separate assistant practice examples from personal interview recollections. Associate answers only with supporting turns. Keep uncertain solutions unverified.
 - Send candidates through the existing review, correction and duplicate-resolution workflow. Require explicit approval before writing. Verify cancellation leaves the bank unchanged.
+
+- Resume private reviews across restarts. Verify pending drafts cannot be committed, rejected text never reaches the bank and stale reviews require new approvals.
+- Check an injected audit failure rolls back revisions. Confirm receipts distinguish outcomes and unresolved evidence. Live personal imports remain user-initiated.
 
 ## 4. Analytics and weak-topic practice
 

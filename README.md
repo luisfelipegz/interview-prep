@@ -1,6 +1,6 @@
 # Interview Prep
 
-A local question bank for technical, research, behavioral and HR interviews. Milestone 3 adds untimed practice, reference solutions and local FSRS scheduling. Historical conversation recovery is deferred to Milestone 3.5.
+A local question bank for technical, research, behavioral and HR interviews. Milestone 3 adds untimed practice, reference solutions and local FSRS scheduling. Milestone 3.5 adds private, approval-based historical conversation recovery.
 
 ## Launch
 
@@ -18,6 +18,28 @@ For a fresh checkout, use Python 3.13 (tested on macOS) and install once before 
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
+
+## Historical ChatGPT recovery
+
+Launch from the repository root with the supplied loopback configuration. Keep original exports outside this checkout. Use **Historical recovery** in the sidebar. This path never imports a whole conversation automatically.
+
+1. Select a local JSON, ZIP, tar or tar.gz file. Click **Scan locally**. The browser sends the input only to your local Streamlit process. No account, external model, URL fetch or code execution is involved. The original file is read-only.
+2. Search titles and message text. The study filter is a heuristic. Clear it to see all readable records. Select up to 100 records at a time. Check selected content before saving. Optional difficulty flags record explicit user statements separately from practice performance.
+3. Choose **Save selected records for private review**. This creates pending drafts in a local review database. Close and resume later through **Saved reviews**. Only saved edits and decisions survive a restart.
+4. Filter candidates by text or decision and review pages of 25. Compare exact or similar prompts. **Edit candidate and sources** uses the regular question editor. Check formulas, constraints, hints, solution status and company evidence. **Inspect and redact preserved evidence** controls the separate excerpts. Edits to either reset approval. Check both copies for sensitive information.
+5. Choose **Create**, **Merge**, **Link**, **Skip** or **Reject**, then **Save decision**. The first three require explicit consent for the candidate and excerpts. Merge adds evidence and labels to the target without replacing its answer. Link creates a separate related question. Resolve earlier pending entries before using them as targets. Multiple pending entries can be skipped together.
+6. Once every entry has a decision, choose **Preview approved changes**. Inspect the resulting revisions and flags before **Approve final historical import**. Changes commit atomically with a private audit. Skipped and rejected drafts are removed. The audit lists identifiers, decisions, revision numbers and unresolved evidence flags without conversation text. Download it from **Audit reports**. Identifiers remain private.
+7. To abandon a batch, choose **Discard this private batch permanently** and confirm deletion. Close and resume later keeps the batch. If the bank changes during review, refresh and approve again.
+
+### Supported inputs and limitations
+
+- UTF-8 JSON accepts a conversation object, an array or a conversations wrapper. The adapter follows current_node through mapping parents, or a single unambiguous leaf. Ordered messages arrays support role or author.role and text, content strings or textual parts. System messages, tool calls and inactive branches are excluded. An ambiguous branch is skipped. Missing parents or unsupported attachments can leave incomplete context.
+- ZIP members named conversations.json or numbered variants such as conversations-001.json are read in memory. The partial handoff adapter reads question_candidates.json with an items array and dated sections in available_chat_excerpts.md. Candidate IDs and approximate dates remain distinct from original conversation IDs and timestamps. Markdown excerpts and summaries are partial evidence. Overlap between the two sources is expected.
+- Maximum input size is 128 MiB. Selected ZIP members share the same decompressed budget. Tar streams have a 128 MiB traversal limit. For a larger archive, select its conversations JSON files separately from a protected local copy. No image, PDF or audio recovery is performed.
+- Rules group follow-ups and split recognizable generated lists. They can miss questions, combine unrelated turns, misread numbered steps or separate a constraint from its prompt. Inspect excerpts before approval. Explicit answer, hint, alternative and source labels populate structured fields. Other formulas and generalizations stay in the explanation. User attempts are never assigned as solutions. Assistant statements remain unverified unless you explicitly review them. Contradiction flags are heuristic.
+- Redaction masks common secrets, emails, phone numbers, local home paths and some personal phrases. It can miss names, sensitive context and unusual identifiers or mask genuine problem values. Review a redacted working copy first for sensitive exports. No employer association is inferred. Provide independent evidence manually when appropriate.
+
+The private file historical-reviews.sqlite3 sits beside the bank, outside Git. It holds unfinished reviews and completed receipts. Bank backup and restore do not include or rewind it. Protect both files separately while the app is closed. Approved provenance and excerpts become private bank content and are included in bank JSON and full backups. Never share those files or commit them.
 
 ## Untimed practice
 
@@ -72,7 +94,7 @@ Structured ingestion accepts an array of prompt strings or objects, optionally w
 ]
 ```
 
-Optional string fields are title, type, difficulty, priority, target, hints, canonical, solution, rubric, citations, verification, mistakes, alternatives, answer_notes and status (Draft, Active or Archived). Use arrays of labels for topics, subtopics, skills, techniques, tracks and stories. A source has an origin and optional reference, url, companies (list), confidence (Unknown, Low, Medium or High), and reviewed (boolean). Origins are Personal interview, Candidate report, Memory reconstruction, Textbook, Public practice, AI generated and Self authored. Imported evidence is user-supplied. Verify it before approval.
+Optional string fields are title, type, difficulty, priority, target, hints, canonical, solution, rubric, citations, verification, mistakes, alternatives, answer_notes and status (Draft, Active or Archived). Use arrays of labels for topics, subtopics, skills, techniques, tracks and stories. A source has an origin and optional reference, url, companies (list), confidence (Unknown, Low, Medium or High), and reviewed (boolean). Origins are Personal interview, Candidate report, Memory reconstruction, Textbook, Public practice, AI generated, Self authored, Study discussion and Partial handoff. Imported evidence is user-supplied. Verify it before approval.
 
 1. Check the table for extraction errors and close matches. Exact means the same prompt after case and whitespace normalization. Other scores measure shared concepts using a local synonym dictionary and your taxonomy aliases. They are suggestions, never probabilities. An exact duplicate must be edited, skipped or merged.
 2. Choose **Review entry**. Use **Edit entry and sources** and **Apply edits** to correct a draft. Category suggestions are optional. Rejected objects can be repaired individually. Fix malformed JSON syntax in the input and extract again.

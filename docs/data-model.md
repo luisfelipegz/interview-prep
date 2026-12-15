@@ -78,3 +78,11 @@ Reserve a separate UTF-8 JSON file contract for a future manual exchange. This i
 ```
 
 Map public skill identifiers to internal term IDs. Keep identifiers stable across renames. Retire obsolete keys and maintain reviewed mappings. Export only approved public vocabulary fields. Validate versions, uniqueness, parent references and cycles. Preview unmapped skills for manual resolution. Never infer equivalence from a similar label. No API, shared database, file watcher or automated transfer is proposed.
+
+## Milestone 3.5 private review data
+
+The main schema stays at v3 and the bank interchange format stays at v2. Each historical candidate uses a new UUID and the existing payload. Source origins add Study discussion and Partial handoff. A reviewed candidate preserves evidence as a serialized original in the revision, including source kind, conversation ID, title, date, turn speaker, message ID, timestamp, excerpts, proposed attribution, wording quality and warning flags. Unknown identifiers remain blank. Candidate IDs from handoffs are separate metadata. An employer mentioned in handoff metadata is a claim for inspection only.
+
+A short answer is populated only from labeled assistant or summary material. Other explanation text remains in solution. Possible contradictions suppress the short answer. Optional discussion_only lists user message IDs containing explicit difficulty statements. It creates no attempt, grade, mastery estimate or scheduler event.
+
+The local historical-reviews.sqlite3 sidecar contains batches keyed by UUID, updated UTC timestamp, bank digest, items and audit. Each pending item stores candidate fields, selected excerpt data, action and optional target. Finalization clears items and retains a receipt with candidate and target IDs, affected revision numbers, decision counts and unresolved flags. Linked creations have a separate count. An unresolved evidence flag may coexist with an approved outcome. Receipts and pending reviews do not enter bank exports or the practice engine.
