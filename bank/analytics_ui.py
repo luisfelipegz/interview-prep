@@ -212,7 +212,7 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
         )
     st.markdown("#### Confidence calibration")
     st.caption(
-        "Observed correctness by self-reported confidence after review. The 1–5 scale is ordinal. It is not a predicted probability."
+        "Observed correctness by self-reported confidence before hints or review. Legacy and post-review ratings are excluded. The 1–5 scale is ordinal. It is not a predicted probability."
     )
     if m["calibration"]:
         st.dataframe(

@@ -34,6 +34,8 @@ class PracticeTests(unittest.TestCase):
         self.p = Practice(self.bank.db, lambda: self.time)
 
     def act(self, action: str, **kwargs: object) -> None:
+        if action in ("Hint", "Submit", "Unable", "Reveal"):
+            kwargs.setdefault("pre_confidence", 4)
         self.p.act(self.p.session(), action, **kwargs)
 
     def test_filtering_and_interleave(self) -> None:
@@ -174,6 +176,7 @@ class PracticeTests(unittest.TestCase):
             self.assertNotIn("Secret answer", displayed())
             self.assertNotIn("Think", displayed())
             app.text_area[0].input("Response")
+            app.selectbox[0].select(4)
             click("Next hint")
             self.assertIn("Think", displayed())
             self.assertNotIn("Check", displayed())

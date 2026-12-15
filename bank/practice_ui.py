@@ -1,4 +1,5 @@
-"""Streamlit views for one local untimed session at a time."""
+"""Streamlit views for one local session at a time."""
+from datetime import datetime, timezone
 from typing import Callable
 
 import streamlit as st
@@ -42,9 +43,20 @@ def report(service: Practice, sid: str) -> None:
             st.text(date[:16].replace("T", " "))
 
 
+@st.fragment(run_every=1)
+def countdown(item: dict, minutes: int) -> None:
+    started = datetime.fromisoformat(item["running"])
+    elapsed = item["seconds"] + (datetime.now(timezone.utc) - started).total_seconds()
+    left = max(0, minutes * 60 - int(elapsed))
+    if left:
+        st.caption(f"Time remaining · {left//60}:{left%60:02d}")
+    else:
+        st.warning("Time target reached. Finish your response when ready.")
+
+
 def practice(service: Practice, rows: list[dict], render: Callable) -> None:
     s = service.session()
-    st.subheader("Practice · untimed")
+    st.subheader("Practice · timed" if s and s.get("minutes") else "Practice · untimed")
     if not s:
         st.caption("Only active questions are eligible. Mixed rotates due, new and other questions.")
         mode = st.selectbox("Mode", MODES)
@@ -68,6 +80,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         return
 
     item = s["item"]
+    if s.get("minutes") and item["running"]:
+        countdown(item, s["minutes"])
     key = item["id"]
     q = service.question(item)
     st.caption(f"{s['mode']} · {s['position'] + 1} of {len(s['queue'])} · {item['cohort']}")
@@ -92,13 +106,18 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             answer = st.text_area("Your answer", item["answer"])
             why = st.text_area("Briefly, why?", item["why"])
             work = st.text_area("Intermediate work (optional)", item["work"])
+            level = item.get("pre_confidence")
+            if not item["hints"] and level is None:
+                level = st.selectbox("Confidence before help (1 low to 5 high)", range(1, 6), index=None)
+            else:
+                st.caption(f"Pre-hint confidence · {level or 'unavailable'}")
             actions = [("Submit", "Submit answer"), ("Hint", "Next hint"), ("Save", "Save draft"),
                        ("Pause", "Pause"), ("Skip", "Skip"), ("Unable", "Unable to solve"),
                        ("Reveal", "Reveal without attempt")]
             for action, title in actions:
                 if st.form_submit_button(title, type="primary" if action == "Submit" else "secondary",
                                          disabled=action == "Hint" and len(item["hints"]) >= len(hints(q))):
-                    send(action, answer=answer, why=why, work=work)
+                    send(action, pre_confidence=level, answer=answer, why=why, work=work)
         return
     if not item["revealed"]:
         st.success("Response saved and locked.")
@@ -126,7 +145,7 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         open_response = behavioral(q)
         grade = (st.selectbox("Overall rubric fit (optional)", RUBRIC_FIT, index=None)
                  if open_response else st.selectbox("Self-rated correctness", GRADES, index=None))
-        confidence = st.selectbox("Confidence (1 low to 5 high)", range(1, 6), index=None)
+        confidence = st.selectbox("Post-review confidence (optional, 1 low to 5 high)", range(1, 6), index=None)
         errors = st.multiselect("Errors", ERRORS)
         assisted = st.checkbox("I used outside help or other hints")
         transfer = st.checkbox("This was a transfer or variation exercise")

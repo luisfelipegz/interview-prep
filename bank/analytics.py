@@ -72,7 +72,7 @@ def timestamp(value: str) -> datetime | None:
         return None
 
 
-def read_history(db: sqlite3.Connection) -> tuple[list[Observation], int]:
+def read_history(db: sqlite3.Connection, *, include_reveals: bool = False) -> tuple[list[Observation], int]:
     """Read each referenced revision once. Discard private response text before aggregation."""
     revisions = {}
     for key, num, raw in db.execute("""SELECT r.id,r.revision,r.data FROM revisions r
@@ -140,7 +140,12 @@ def read_history(db: sqlite3.Connection) -> tuple[list[Observation], int]:
         sec = a.get("seconds")
         if type(sec) not in (int, float) or not math.isfinite(sec) or sec < 0:
             sec = None
-        confidence = a.get("confidence")
+        confidence = a.get("pre_confidence")
+        recorded = timestamp(a.get("pre_confidence_at"))
+        boundaries = [time, timestamp(a.get("submitted")), timestamp(a.get("revealed"))]
+        boundaries.extend(timestamp(t) for t in a.get("hints") or [])
+        if not recorded or any(t and t < recorded for t in boundaries):
+            confidence = None
         rubric = a.get("rubric_scores")
         if not isinstance(rubric, dict):
             rubric = {}
@@ -174,7 +179,7 @@ def read_history(db: sqlite3.Connection) -> tuple[list[Observation], int]:
             grade,
         )
         previous[key] = event
-        if kind != "Reveal":
+        if include_reveals or kind != "Reveal":
             output.append(event)
     return sorted(output, key=lambda r: r.time), invalid
 

@@ -70,7 +70,8 @@ class Analytics(unittest.TestCase):
             kind="Submit",
             ended=(BASE + timedelta(days=day)).isoformat(),
             grade="Correct",
-            confidence=4,
+            pre_confidence=changes.get("confidence", 4),
+            pre_confidence_at=(BASE + timedelta(days=day)).isoformat(),
             seconds=10,
             mode="Random",
             assisted=False,
@@ -233,7 +234,7 @@ class Analytics(unittest.TestCase):
         k = self.question(type="HR")
         p = Practice(self.db, lambda: BASE)
         p.start("Mixed", {}, 1)
-        p.act(p.session(), "Submit", answer="Synthetic response")
+        p.act(p.session(), "Submit", pre_confidence=3, answer="Synthetic response")
         p.act(p.session(), "Compare")
         with self.assertRaises(ValueError):
             p.act(
@@ -339,13 +340,13 @@ class Analytics(unittest.TestCase):
         self.question(type="Behavioral")
         p = Practice(self.db)
         p.start("Mixed", {}, 1)
-        p.act(p.session(), "Submit", answer="Private sample")
+        p.act(p.session(), "Submit", pre_confidence=3, answer="Private sample")
         p.act(p.session(), "Compare")
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             self.assertFalse(app.exception)
             self.assertNotIn("Self-rated correctness", [s.label for s in app.selectbox])
-            next(s for s in app.selectbox if s.label.startswith("Confidence (")).select(
+            next(s for s in app.selectbox if s.label.startswith("Post-review confidence")).select(
                 3
             )
             next(s for s in app.selectbox if s.label == "FSRS recall").select("Good")
@@ -403,7 +404,7 @@ class Analytics(unittest.TestCase):
         self.question(type="HR")
         p = Practice(self.db, lambda: BASE)
         p.start("Random", {}, 1)
-        p.act(p.session(), "Submit", answer="Synthetic")
+        p.act(p.session(), "Submit", pre_confidence=3, answer="Synthetic")
         p.act(p.session(), "Compare")
         p.act(p.session(), "Rate", confidence=3, rating="Hard", rubric={"Relevance": 4})
         saved = self.bank.backup()

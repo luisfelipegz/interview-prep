@@ -1,4 +1,4 @@
-"""Untimed practice. All changes check the expected session state under a write lock."""
+"""Local practice. All changes check the expected session state under a write lock."""
 import json
 import random
 import re
@@ -118,7 +118,8 @@ class Practice:
         return json.loads(self.db.execute("SELECT data FROM revisions WHERE id=? AND revision=?",
                                           (item["question"], item["revision"])).fetchone()[0])
 
-    def start(self, mode: str, filters: dict, limit: int, seed: int | None = None) -> str:
+    def start(self, mode: str, filters: dict, limit: int, seed: int | None = None,
+              *, question: str | None = None, minutes: int | None = None) -> str:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             check(not self.session(), "Resume your open session.")
@@ -127,12 +128,14 @@ class Practice:
                 "SELECT id,revision,data FROM revisions r WHERE revision=(SELECT max(revision) "
                 "FROM revisions WHERE id=r.id) ORDER BY id")]
             history = {a["question"]: a for a in self.attempts() if a["kind"] != "Skip"}
+            if question:
+                rows = [r for r in rows if r["id"] == question]
             chosen = select(rows, history, self.cards(), mode, filters, time, random.Random(seed))[:limit]
             check(limit > 0 and chosen, "No matching active questions. Try another mode or filter.")
             queue = [dict(question=r["id"], revision=r["revision"], id=str(uuid4()),
                           cohort="Repeat" if r["id"] in history else "First exposure") for r in chosen]
             sid = str(uuid4())
-            state = dict(id=sid, mode=mode, filters=filters, started=time.isoformat(), queue=queue,
+            state = dict(id=sid, mode=mode, minutes=minutes, filters=filters, started=time.isoformat(), queue=queue,
                          position=0, item=self._begin(queue[0], time), done=False)
             self.db.execute("INSERT INTO sessions VALUES(?,0,?)", (sid, json.dumps(state)))
             return sid
@@ -176,6 +179,11 @@ class Practice:
                 for k in ("answer", "why", "work"):
                     if k in fields:
                         item[k] = fields[k]
+                if action in ("Hint", "Submit", "Unable", "Reveal") and not item["hints"] and "pre_confidence" not in item:
+                    level = fields.get("pre_confidence")
+                    check(type(level) is int and level in range(1, 6),
+                          "Choose confidence before a hint, submission or reveal.")
+                    item.update(pre_confidence=level, pre_confidence_at=stamp)
                 if action == "Hint":
                     check(len(item["hints"]) < len(hints(self.question(item))), "No more hints.")
                     item["hints"].append(stamp)
@@ -201,13 +209,15 @@ class Practice:
                       for k, v in rubric.items()), "Rubric dimensions must be rated 1–5.")
         if attempted:
             valid_grade = grade in (*GRADES, *RUBRIC_FIT, None) if open_response else grade in GRADES
-            check(valid_grade and confidence in range(1, 6) and rating in RATINGS,
-                  "Select correctness, confidence and recall separately.")
+            valid_level = confidence is None or (type(confidence) is int and confidence in range(1, 6))
+            check(valid_grade and valid_level and rating in RATINGS,
+                  "Check correctness, optional confidence and recall.")
             check(all(e in ERRORS for e in errors), "Invalid error category.")
         else:
             grade = confidence = rating = None
         a = dict(item, session=s["id"], mode=s["mode"], solution_revision=item["revision"],
-                 ended=time.isoformat(), grade=grade, confidence=confidence, errors=list(errors),
+                 ended=time.isoformat(), grade=grade, post_confidence=confidence,
+                 post_confidence_at=time.isoformat() if confidence else None, errors=list(errors),
                  assisted=bool(item["hints"] or assisted), independent=bool(item["kind"] == "Submit"
                  and not item["hints"] and not assisted), rating=rating)
         a.update(grading="self", rubric_scores=rubric, open_response=open_response)
