@@ -22,6 +22,12 @@
 - Preserve grading source and exposure before applying filters. Never infer correctness from FSRS or score open responses as binary. Include denominators and mark sparse, missing and incomparable data.
 - Test UTC boundaries, delayed exposure, rubric persistence, difficulty comparisons, synthetic scale and UI behavior. Keep measurement definitions synchronized with tests and implementation.
 
+## Interview preparation safeguards
+
+- Keep personal stories, prepared variants, mocks and written feedback in the private SQLite bank. Check schema v5 migration, pinned revisions, private snapshot restoration and question export isolation.
+- Use only synthetic situations in tests. Never infer employer provenance from a preparation target, invent achievements or interpret missing examples as missing skills.
+- Preserve pre-help confidence and conceal references until deliberate reveal. Keep mock communication ratings self-assessed and separate from binary correctness and FSRS. No recording or external services.
+
 ## Daily workflow checks
 
 - Keep capture validation and provenance rules shared with the full editor. Test the repeated save path and failed saves. A Library launch must never replace an open session.

@@ -307,7 +307,7 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
         trends(rows, end, start)
     with open_tab:
         st.caption(
-            "Self-rated dimensions only. Latest available rating per question per dimension. No binary accuracy for open responses."
+            "Includes research, experience and mock interviews. Self-rated dimensions only. Latest available rating per question per dimension. No binary accuracy for open responses."
         )
         rubrics = rubric_summary(rows)
         st.write(

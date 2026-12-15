@@ -13,6 +13,7 @@ from bank.analytics import (
     latest,
     priorities,
     rate,
+    rubric_summary,
 )
 from bank.model import behavioral, check
 from bank.study_store import norm, BLOCKS
@@ -124,6 +125,22 @@ def recommend(
                 or {norm(area), norm(gap)}
                 & (labels(r) | {norm(x) for x in r.get("weaknesses", [])})
             ]
+            if gap == "Communication" and poor:
+                dimensions = [
+                    f"{d['Dimension']} {d['Rated 1–2']}/{d['Questions']}"
+                    for d in rubric_summary(group)
+                    if d["Rated 1–2"]
+                ]
+                explanation = "Self-ratings of 1–2 by dimension · " + ", ".join(
+                    dimensions
+                )
+            else:
+                explanation = (
+                    f"{len(misses)}/{len(sample)} misses · first correct {first[0]}/{first[1]} · "
+                    f"repeat correct {repeat[0]}/{repeat[1]} · independent correct {independent[0]}/{independent[1]} · "
+                    f"assisted correct {rate(assisted)[0]}/{len(assisted)} · delayed misses {delayed} · "
+                    f"low rubric ratings on {len(poor)} responses · focus bonus {boost}"
+                )
             results.append(
                 dict(
                     area=area,
@@ -131,7 +148,7 @@ def recommend(
                     gap=gap,
                     points=points,
                     evidence=info,
-                    reason=f"{len(misses)}/{len(sample)} misses · first correct {first[0]}/{first[1]} · repeat correct {repeat[0]}/{repeat[1]} · independent correct {independent[0]}/{independent[1]} · assisted correct {rate(assisted)[0]}/{len(assisted)} · delayed misses {delayed} · low rubric ratings on {len(poor)} responses · focus bonus {boost}",
+                    reason=explanation,
                     action={
                         "Knowledge": "Review definitions and reconstruct the reasoning",
                         "Retention": "Retrieve from memory after a delay",

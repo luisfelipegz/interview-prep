@@ -84,6 +84,18 @@ Launch from the repository root with the supplied loopback configuration. Keep o
 
 The private file historical-reviews.sqlite3 sits beside the bank, outside Git. It holds unfinished reviews and completed receipts. Bank backup and restore do not include or rewind it. Protect both files separately while the app is closed. Approved provenance and excerpts become private bank content and are included in bank JSON and full backups. Never share those files or commit them.
 
+## Interview preparation
+
+Open **Interviews** in the sidebar. Start with one real experience, identify your individual contribution and decide which claims you can support. No personal examples or scripted answers are supplied.
+
+1. **Story bank** — Enter a title and description, link any number of questions and tag competencies. Expand the details to record context, objectives, decisions, difficulties, outcomes, lessons, skills, tracks, evidence and notes. STAR and CAR are optional prompts. Type your own framework and outline if preferred. Select an existing experience to revise it or inspect version history.
+2. **Prepared answers** — Select a question or use **Library → Prepare answer**. Name a variant, choose the interview type and add talking points, a full response or both. Linked stories are suggested for new variants. Adapt the audience, target company, career track and desired length. For research, choose the depth and enter one follow-up question per line. Keep private notes on method choice, validation, uncertainty, limitations and reproducibility under anticipated challenges. **Save answer** revises the selected variant. **Save as new variant** creates a separate version. A target company is never treated as evidence of an interview.
+3. **Mock interview** — Choose Behavioral, HR, Research, Technical experience or Mixed. Narrow by topic, difficulty, track or company. **Main** rehearses the original prompt, **Rotate variations** includes follow-ups, and **Follow-ups** requires user-written follow-up prompts. Set a question limit and shared writing budget. Active Behavioral, HR, Research, Experimental design and Technical experience prompts can be used without an answer. A saved variant can include any question type. Use **Mock this question** in Library or practice a specific variant or follow-up from its editor for a five-minute session. Ordinary **Practice this question** keeps its usual grading and FSRS behavior.
+4. **Practice** opens one written prompt at a time. Rate confidence before requesting help or submitting. Your draft autosaves. Pause to stop the clock and return through Practice to resume. Finish the current response when time expires. Comparison reveals the pinned reference and prepared variant. Record optional self-ratings and written feedback. No mock score updates technical accuracy or FSRS.
+5. **Response history** shows previous writing, duration, assistance, confidence, feedback and the compared answer version. **Coverage** lists examples tagged for each competency. Missing entries are preparation gaps only. Use **Analytics → Behavioral & HR** for dimension summaries including technical depth and audience appropriateness. **Study → Recommendations** suggests rehearsal for low self-ratings.
+
+Keep private material in Story bank and Prepared answers. Full local SQLite backups include these records. Question JSON and Markdown exclude the new preparation library and mock history, but still include any personal text entered directly into question fields such as story keys and behavioral notes. Keep all exports private.
+
 ## Adaptive study
 
 Open **Study** in the sidebar. All five views run locally. An empty library is fine.
@@ -106,7 +118,7 @@ Study records stay in the private SQLite bank. Use a full backup before switchin
 6. Rate correctness and optionally add post-review confidence, record errors and outside help, and flag variation exercises. Rate recall separately with Again, Hard, Good or Easy. Only recall drives FSRS. No automatic scoring or mastery determination occurs. Skips and reveals without an attempt never schedule a card. An unable attempt still requires self-assessment.
 7. Review the summary after the session. Counts distinguish first exposure, repeated recall and manually marked transfer. Skips leave eligibility for unseen practice unchanged. Reveal-only study counts as exposure without a correctness score. Upcoming dates are the current bank schedule in UTC, including overdue cards.
 
-The first launch backs up an existing v1–v3 database before upgrading it to v4. Use **Data → Create backup** for complete local recovery, including private drafts, attempts, ratings, FSRS history, resources, plans, prerequisites and study activities. Bank JSON and Markdown exclude practice and study records. Restoring an older snapshot replaces all newer records, including practice history, after creating a safety copy.
+The first launch backs up an existing v1–v4 database before upgrading it to v5. Use **Data → Create backup** for complete local recovery, including private drafts, attempts, ratings, FSRS history, resources, plans, prerequisites, study activities, story and prepared answer revisions, mock sessions and feedback. Bank JSON and Markdown exclude practice and study records. Restoring an older snapshot replaces all newer records, including practice history, after creating a safety copy.
 
 ## Capture and browse
 

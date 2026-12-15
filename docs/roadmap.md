@@ -74,10 +74,13 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 - Capture drafts with a prompt, optionally record supported provenance and repeat entry without leaving the editor. Preserve validation failures and clear only successful repeat captures.
 - Start one active question from Library or return to an existing session. Recover private practice drafts after navigation and restart. Verify shortcut behavior and native multiline editing with synthetic browser sessions.
 
-## 6. Behavioral and HR workflows
+## 6. Behavioral, HR and research preparation (implemented)
 
 - Reuse one story across two prompts. Save two revisions of a prepared answer, including one using the STAR framework. Recover each version independently.
 - Self-evaluate a specific version against a rubric and verify scores stay outside technical accuracy. Confirm stories and private responses are absent from bank exports.
+
+- Cover professional and research discussions at different depths, follow-up variations, multiple story links, self-rated communication dimensions and written feedback.
+- Use shared practice drafts, interruption recovery and session timing. Validate mixed filters, repeat avoidance, missing-material labels, export isolation, v4 migration and v5 restore with synthetic banks.
 
 ## 7. Future interoperability review
 
@@ -86,7 +89,7 @@ Deliver quick capture backed by authoritative SQLite. Verify custom types and fa
 
 ## Deferred exploration
 
-After the text workflows are stable, evaluate screenshot and document parsing against reviewed drafts. Measure extraction errors on formulas and code before permitting imports. For spoken practice and mock interviews, first define consent, recording location, deletion controls and scoring criteria. No recording or external processing is in the current scope.
+After the text workflows are stable, evaluate screenshot and document parsing against reviewed drafts. Measure extraction errors on formulas and code before permitting imports. For spoken practice and recorded interviews, first define consent, recording location, deletion controls and scoring criteria. No recording or external processing is in the current scope.
 
 ## Public software and private content checkpoint before Milestone 5
 

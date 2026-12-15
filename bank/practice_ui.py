@@ -81,12 +81,18 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         return
 
     item = s["item"]
+    mock = s["mode"] == "Mock"
     if s.get("minutes") and item["running"]:
-        countdown(item, s["minutes"])
+        countdown(dict(item, seconds=item["seconds"] + s.get("elapsed", 0)), s["minutes"])
     key = item["id"]
     q = service.question(item)
     st.caption(f"{s['mode']} · {s['position'] + 1} of {len(s['queue'])} · {item['cohort']}")
+    if mock:
+        st.text(" · ".join(item[k] for k in ("interview", "target_track", "target_company", "audience", "depth", "length") if item[k]))
+        st.caption("Written mock · shared time budget. Finish the current response when time runs out.")
     render(q["prompt"])
+    if item.get("variation"):
+        st.text("Follow-up · " + item["variation"])
     for hint in hints(q)[:len(item["hints"])]:
         render(hint)
 
@@ -144,22 +150,30 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
     with right:
         st.subheader("Reference")
         reference(q, render)
+        if mock and (prepared := service.prepared(item)):
+            st.text("Prepared variant · " + prepared["title"])
+            for field in ("points", "response", "challenges"):
+                if prepared.get(field):
+                    st.caption(field.title())
+                    render(prepared[field])
     if item["kind"] == "Reveal":
         st.info("No grade or schedule change for a reveal without an attempt.")
         if st.button("Continue", key="continue"+key):
             send("Rate")
         return
     with st.form("rate"+key, enter_to_submit=False):
-        st.caption("Self-assessment only. Use rubric fit for open-ended responses. Recall controls scheduling separately.")
-        open_response = behavioral(q)
+        st.caption("Self-assessed communication only. No technical grade or FSRS update." if mock else
+                   "Self-assessment only. Use rubric fit for open-ended responses. Recall controls scheduling separately.")
+        open_response = mock or behavioral(q)
         grade = (st.selectbox("Overall rubric fit (optional)", RUBRIC_FIT, index=None)
                  if open_response else st.selectbox("Self-rated correctness", GRADES, index=None))
         confidence = st.selectbox("Post-review confidence (optional, 1 low to 5 high)", range(1, 6), index=None)
         errors = st.multiselect("Errors", ERRORS)
         assisted = st.checkbox("I used outside help or other hints")
-        transfer = st.checkbox("This was a transfer or variation exercise")
-        rating = st.selectbox("FSRS recall", RATINGS, index=None,
+        transfer = False if mock else st.checkbox("This was a transfer or variation exercise")
+        rating = None if mock else st.selectbox("FSRS recall", RATINGS, index=None,
                               help="Again = forgot, Hard = effortful, Good = recalled, Easy = effortless.")
+        feedback = st.text_area("Written feedback (optional)") if open_response else ""
         scores = {}
         if open_response:
             st.caption("Optional self-ratings · 1 needs work, 5 strong. Leave unobserved dimensions blank.")
@@ -169,4 +183,4 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                     scores[dimension] = score
         if st.form_submit_button("Record self-assessment", type="primary"):
             send("Rate", grade=grade, confidence=confidence, errors=errors,
-                 assisted=assisted, transfer=transfer, rating=rating, rubric=scores)
+                 assisted=assisted, transfer=transfer, rating=rating, rubric=scores, feedback=feedback)

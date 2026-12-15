@@ -140,3 +140,11 @@ Opening v1–v3 creates a private safety snapshot before the transactional migra
 ## Daily workflow compatibility
 
 SQLite remains at v4. Automatic practice saves use the existing session item's answer, why and work fields with an optional UTC draft_saved timestamp. Older sessions remain readable. A save creates no separate attempt, revision, score or FSRS event. Full SQLite backups include private drafts. Question JSON and Markdown omit them.
+
+## SQLite v5 and private interview preparation
+
+Migration creates the preparation table and an update guard in the existing transaction after a safety snapshot. Existing question, study, attempt and scheduling records remain in place. The composite key is (kind, id, revision). UTC creation time and JSON payload accompany each append-only story or answer revision. Writes compare the expected revision under the writer lock. Story links point to stable question IDs. Each answer variant has its own ID, a fixed question and optional story IDs. The current story may continue to evolve independently. Legacy story keys and question notes are unchanged.
+
+Mock sessions use the existing sessions and attempts tables. Each queue item pins the question revision and optional prepared answer ID and revision. The selected follow-up and audience context travel with the item. Session elapsed seconds accumulate across prompts. Written attempts record optional feedback, sparse rubric scores, assistance, confidence and duration. Mock ratings remain null for FSRS and open_response is true even for a normally scored research question.
+
+The private backup validates preparation revision order, references, linked queue entries and mock attempts before replacement. Restoring a pre-v5 snapshot clears newer preparation records after a safety backup. Bank JSON v2 and Markdown do not include preparation payloads, feedback or practice attempts. Existing notes in the question itself remain part of bank exports.

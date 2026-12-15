@@ -14,6 +14,8 @@ from bank.model import ValidationError
 from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary, values
 from bank.model import validate, status, VERIFICATION
+from bank.interview_ui import interviews, launch
+from bank.interviews import category, Preparation
 from bank.study_ui import study_page
 from bank.practice import Practice
 from bank.analytics_ui import dashboard
@@ -226,7 +228,7 @@ def transfer(bank: Bank, rows: list[dict]) -> None:
         if st.button("Merge without overwriting"):
             reset(f"Added {bank.merge(raw)} revisions.")
     st.subheader("Local recovery")
-    st.caption("SQLite backups include private practice and study records. JSON and Markdown cover the bank only.")
+    st.caption("SQLite backups include private practice, interview and study records. JSON and Markdown cover the bank only.")
     if st.checkbox("Show private storage location"):
         st.text(str(bank.folder))
     if st.button("Create backup"):
@@ -405,14 +407,20 @@ def main(bank: Bank) -> None:
         st.success(message)
     if st.session_state.pop("open_practice", False):
         st.session_state.workspace = "Practice"
+    if qid := st.session_state.pop("prepare_next", None):
+        st.session_state.workspace = "Interviews"
+        st.session_state.interview_section = "Prepared answers"
+        st.session_state.prep_question = qid
     if "workspace" not in st.session_state:
         st.session_state.workspace = "Practice" if Practice(bank.db).session() else "Library"
-    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Analytics", "Study", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
+    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Analytics", "Study", "Interviews", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
                             key="workspace")
     if page != "Practice":
         st.session_state.pop("draft_base", None)
     rows = bank.rows()
-    if page == "Study":
+    if page == "Interviews":
+        interviews(bank.db, current(rows))
+    elif page == "Study":
         study_page(bank.db, current(rows))
     elif page == "Practice":
         practice(Practice(bank.db), current(rows), render)
@@ -477,6 +485,14 @@ def main(bank: Bank) -> None:
             st.caption("Hints and references are hidden while you work on this question.")
             render(selected["data"]["prompt"])
             return
+        if not pending and not historical_revision and selected["data"]["status"] == "Active":
+            if category(selected["data"]) or any(a["data"]["question"] == key
+                    for a in Preparation(bank.db).latest("answer").values()):
+                if controls.button("Mock this question", help="Five-minute written rehearsal with communication ratings."):
+                    launch(service, dict(mode="Mixed", question=key, revision=number), 5, 1)
+        if controls.button("Prepare answer", disabled=historical_revision):
+            st.session_state.prepare_next = key
+            st.rerun()
         show(selected)
         q = selected["data"]
         if q.get("originals"):
