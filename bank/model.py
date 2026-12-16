@@ -1,5 +1,6 @@
 """Revision payloads and rules shared by capture and import."""
 from datetime import date
+from fractions import Fraction
 import re
 from urllib.parse import urlsplit
 
@@ -9,14 +10,26 @@ TEXT = ("title", "prompt", "type", "difficulty", "priority", "target", "hints",
 CONTEXT = ("assessment_format", "role", "date")
 OPEN_ANSWERS = ("Open response", "Research discussion", "Behavioral response", "Presentation")
 ANSWER_FORMATS = ("Short answer", "Derivation", "Code", "Multiple choice", *OPEN_ANSWERS)
-REFERENCE = ("canonical", "rubric", "citations", "verification")
+TOLERANCES = ("absolute_tolerance", "relative_tolerance")
+REFERENCE = ("canonical", "rubric", "citations", "verification", *TOLERANCES)
+NUMBER = r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]{1,3})?"
+
+
+def decimal_value(text: str) -> Fraction:
+    """Bound both mantissa length and exponent before constructing any large integers."""
+    if len(text) > 64 or not re.fullmatch(NUMBER, text):
+        raise ValueError("Expected a bounded nonnegative decimal.")
+    return Fraction(text)
+
+
 VERIFICATION = ("missing", "unverified", "reviewed", "verified")
 
 
 def status(q: dict) -> str:
     if not any(q.get(k, "").strip() for k in ("canonical", "rubric", "solution", "answer_notes")):
         return "missing"
-    return q.get("verification", "unverified")
+    flag = q.get("verification")
+    return flag if flag in ("verified", "reviewed") else "unverified"
 
 
 STATUS = ("Draft", "Active", "Archived")
@@ -51,6 +64,12 @@ def validate(q: dict) -> None:
     check(all(isinstance(q.get(k, ""), str) for k in REFERENCE)
           and q.get("verification", "missing") in VERIFICATION, "Invalid reference fields.")
     check(q.get("answer_format", "") in ("", *ANSWER_FORMATS), "Invalid expected answer format.")
+    for field in TOLERANCES:
+        if q.get(field):
+            try:
+                decimal_value(q[field])
+            except ValueError:
+                raise ValidationError("Use a nonnegative decimal tolerance with at most 64 characters and three exponent digits.") from None
     labels(q.get("links", []))
     check(isinstance(q.get("originals", []), list) and
           all(isinstance(v, str) for v in q.get("originals", [])), "Invalid source material.")

@@ -140,6 +140,7 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
     source = c3.selectbox(
         "Grading source",
         ["self", "objective"],
+        index=1 if all_rows and all_rows[-1].source == "objective" else 0,
         format_func=lambda k: "Self-assessed" if k == "self" else "Objective only",
     )
     if start > end:
@@ -170,7 +171,7 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
         st.warning(f"{invalid} invalid or undated records excluded across all history.")
     if not rows:
         st.info(
-            "No matching attempts. This app collects self-assessments only. No objective grade is inferred."
+            "No matching attempts. Check the dates, grading source and filters."
         )
     cols = st.columns(4)
     cols[0].metric("Attempts", m["attempts"])

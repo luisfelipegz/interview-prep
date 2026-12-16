@@ -5,6 +5,7 @@ from typing import Callable
 import streamlit as st
 
 from bank.drafts import autosave
+from bank.grading import mode as grading_mode, REASONING
 from bank.model import facet, status, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 from bank.practice import ERRORS, GRADES, MODES, RATINGS, Practice, hints
 
@@ -33,10 +34,21 @@ def report(service: Practice, sid: str) -> None:
     st.subheader("Session summary")
     st.write(" · ".join(f"{key.title()} {result[key]}" for key in
                         ("attempted", "revealed", "skipped", "hints", "seconds")))
-    st.caption("Reveals include comparisons. Self-assessment only. Open-ended labels describe rubric fit. Small samples and repeats cannot establish mastery.")
+    st.caption("Reveals include comparisons. Use Final answers and reasoning for individual checks and overrides. Small samples and repeats cannot establish mastery.")
     for group, counts in result["grades"].items():
         st.text(f"{group} · {sum(counts.values())} rated · " +
                 " · ".join(f"{k} {n}" for k, n in counts.items()))
+    checks = [a for a in service.attempts(sid) if a.get("evaluation")]
+    if checks:
+        with st.expander("Final answers and reasoning"):
+            for a in checks:
+                automatic = a["evaluation"]["verdict"] or "Unable to evaluate"
+                st.text(f"Question {a['question'][:8]} · revision {a['revision']}")
+                st.text(f"Automatic · {automatic} · Recorded · {a['grade'] or 'Unscored'} ({a['grading']})")
+                if a.get("reasoning_grade"):
+                    st.text("Reasoning · " + a["reasoning_grade"] + " (self-assessed)")
+                if a.get("override_reason"):
+                    st.text("Override · " + a["override_reason"])
     if result["topics"]:
         st.text("Topics to revisit · " + ", ".join(f"{k} ({n})" for k, n in result["topics"].items()))
     if result["due"]:
@@ -105,6 +117,10 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         st.rerun()
 
     if not item["submitted"]:
+        if not mock and grading_mode(q) == "math":
+            st.caption("Enter the final value or expression alone in Your answer. Use the other fields for reasoning.")
+        elif not mock and grading_mode(q) == "choices":
+            st.caption("Enter one choice label or a comma-separated set such as A, C.")
         if not item["running"]:
             st.info("Paused. Your draft is saved.")
             if st.button("Resume", key="resume"+key):
@@ -139,8 +155,21 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                     del st.session_state.draft_base
                     st.rerun()
         return
+    result = item.get("evaluation")
+    verdict = result and result["verdict"]
+    if result:
+        display = st.success if verdict == "Correct" else st.error if verdict else st.warning
+        display("Final answer · " + (verdict or "Unable to evaluate"))
+        st.caption(result["explanation"])
+        if verdict and result["reference_status"] == "unverified":
+            st.caption("Compared against an unverified key. Check the reference before accepting the result.")
+        if result["method"] != "choices":
+            st.caption("Reasoning is not automatically checked.")
     if not item["revealed"]:
-        st.success("Response saved and locked.")
+        if result:
+            st.text("Submitted answer · " + item["answer"])
+        else:
+            st.success("Response saved and locked.")
         if st.button("Compare with reference", key="compare"+key):
             send("Compare")
         return
@@ -151,10 +180,16 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         for field in ("answer", "why", "work"):
             if item[field]:
                 render(item[field])
-        st.caption(f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
+        st.caption(f"Pre-help confidence {item.get('pre_confidence') or 'unavailable'} · "
+                   f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
     with right:
         st.subheader("Reference")
+        st.caption(f"Question revision {item['revision']}")
+        if any(r["id"] == item["question"] and r["revision"] > item["revision"] for r in rows):
+            st.info("This session uses an earlier revision. Start a new session to use the latest reference.")
         reference(q, render)
+        if result and result["method"] == "numeric":
+            st.caption(f"Absolute tolerance {result['absolute']} · Relative tolerance {result['relative']}")
         if mock and (prepared := service.prepared(item)):
             st.text("Prepared variant · " + prepared["title"])
             for field in ("points", "response", "challenges"):
@@ -168,10 +203,22 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         return
     with st.form("rate"+key, enter_to_submit=False):
         st.caption("Self-assessed communication only. No technical grade or FSRS update." if mock else
-                   "Self-assessment only. Use rubric fit for open-ended responses. Recall controls scheduling separately.")
+                   "Recall controls scheduling separately from correctness.")
         open_response = mock or behavioral(q)
-        grade = (st.selectbox("Overall rubric fit (optional)", RUBRIC_FIT, index=None)
-                 if open_response else st.selectbox("Self-rated correctness", GRADES, index=None))
+        reason = ""
+        reasoning = None
+        if open_response:
+            grade = st.selectbox("Overall rubric fit (optional)", RUBRIC_FIT, index=None)
+        elif verdict:
+            with st.expander("Override automatic result"):
+                grade = st.selectbox("Replacement grade", [g for g in GRADES if g != verdict],
+                                     index=None, placeholder="Keep automatic result")
+                reason = st.text_input("Reason required for override")
+        else:
+            grade = st.selectbox("Self-rated correctness", GRADES, index=None,
+                                 placeholder="Leave unscored" if result else "Choose a grade")
+        if result and result["method"] != "choices":
+            reasoning = st.selectbox("Reasoning quality (optional, self-assessed)", REASONING, index=None)
         confidence = st.selectbox("Post-review confidence (optional, 1 low to 5 high)", range(1, 6), index=None)
         errors = st.multiselect("Errors", ERRORS)
         assisted = st.checkbox("I used outside help or other hints")
@@ -186,6 +233,10 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                 score = st.selectbox("Rubric · " + dimension, range(1, 6), index=None)
                 if score is not None:
                     scores[dimension] = score
-        if st.form_submit_button("Record self-assessment", type="primary"):
-            send("Rate", grade=grade, confidence=confidence, errors=errors,
+        if st.form_submit_button("Record review" if result else "Record self-assessment", type="primary"):
+            if verdict and bool(grade) != bool(reason.strip()):
+                st.error("Select both a replacement grade and a reason, or leave both blank.")
+                return
+            send("Rate", grade=grade, reasoning=reasoning, override_reason=reason,
+                 confidence=confidence, errors=errors,
                  assisted=assisted, transfer=transfer, rating=rating, rubric=scores, feedback=feedback)

@@ -52,7 +52,7 @@ Similarity uses an inverted index of concepts with case and whitespace normaliza
 
 Planning resolves approved categories and simulates decisions in input order. A link or merge targets an existing record or an earlier created entry to avoid cycles among new drafts. Final approval checks the reviewed snapshot inside an immediate SQLite transaction, reruns the plan, takes a consistent pre-write backup and appends revisions. A stale baseline requires review again. JSON bank transfer remains a separate validated history-preserving operation.
 
-Database v2 adds a taxonomy table. A v1 database is backed up before schema upgrade. Restore and bank import accept v1 and v2. Category changes append revisions without rewriting historical payloads. Whole-bank reads simplify validation and conflict detection at personal scale. Large histories and batches with many shared concepts increase memory and matching time. Measure these before adopting a persistent index or more complex synchronization.
+Database v2 adds a taxonomy table. A v1 database is backed up before schema upgrade. Current readers also accept later versions documented in the data model. Category changes append revisions without rewriting historical payloads. Whole-bank reads simplify validation and conflict detection at personal scale. Large histories and batches with many shared concepts increase memory and matching time. Measure these before adopting a persistent index or more complex synchronization.
 
 
 ## Practice and scheduling
@@ -61,7 +61,7 @@ The practice service owns selection, durable progress and the clock. The Streaml
 
 A session pins the entire queue to existing revisions. Every action checks the expected session under a SQLite write lock. A stable item UUID identifies a submission. Retried finalization cannot advance the next item. The attempt, optional scheduler event and cursor change commit together. Errors roll back all three. The bank snapshot format stays separate from private practice data.
 
-The scheduler uses fsrs 6.3.4 with its default parameters, 0.9 desired retention, learning steps of 1 and 10 minutes, a 10-minute relearning step and fuzzing disabled. Create a card at the first rated review using the question UUID as an integer. Feed only the explicitly selected recall rating, UTC review time and response milliseconds to FSRS. The latest event stores the resulting card. Due means due time at or before now. Skipping or revealing without attempting leaves the schedule untouched. The user can separately mark transfer, assistance, confidence and correctness. No automated grading is involved.
+The scheduler uses fsrs 6.3.4 with its default parameters, 0.9 desired retention, learning steps of 1 and 10 minutes, a 10-minute relearning step and fuzzing disabled. Create a card at the first rated review using the question UUID as an integer. Feed only the explicitly selected recall rating, UTC review time and response milliseconds to FSRS. The latest event stores the resulting card. Due means due time at or before now. Skipping or revealing without attempting leaves the schedule untouched. The user can separately mark transfer, assistance, confidence and correctness. Automatic results never set recall.
 
 One card follows a question across revisions. Substantially different prompts should be new questions. Schedules are not automatically reset on edits. Weak-topic counts only describe the current session. No external model, archive reader or Job Scout service participates.
 
@@ -81,7 +81,7 @@ The analytics module reads referenced question revisions and attempt JSON from S
 
 A single pass over the event stream constructs observations in insertion order, followed by chronological sorting. Latest-eligible reductions limit the weight of repeated questions. Period buckets and moving window boundaries avoid rescanning the entire history for each date. Work still grows with history size, tag count and overlapping windows. The synthetic scale regression exercises projection, aggregation, monthly trends and ranking. It does not establish a browser latency guarantee.
 
-The immutable attempt JSON schema accepts new optional fields. Practice accepts sparse self-ratings for open responses. Bank JSON continues to exclude practice records. Full SQLite backups carry the additional fields automatically. No migration or new dependency is required. See the [measurement definitions](data-model.md) for the exact selection rules and limitations.
+The immutable attempt JSON schema accepts new optional fields. Practice accepts sparse self-ratings for open responses. Bank JSON continues to exclude practice records. Full SQLite backups carry the additional fields automatically. Analytics requires no database migration. See the [measurement definitions](data-model.md) for the exact selection rules and limitations.
 
 ## Public application and private local state
 
@@ -135,3 +135,11 @@ The editor, bank filters and practice share facet lookup. Practice pins the revi
 The editor chooses primary fields from the expected answer format, falling back to question type. Every field is rendered once with a stable key, either in the main view or in a collapsible section. The same validation and immutable save path serves all layouts. Navigation between layouts does not create a revision, convert values or change the selected grading format. Preview uses the existing Markdown renderer.
 
 Manual capture and edits keep only changed field values and the extra source count in a private SQLite recovery file. A new capture has one slot. Edits use the question UUID and base revision to avoid replay against a newer revision. A writer lock and comparison with the last observed payload prevent stale tabs from replacing newer drafts. Recovery and bank writes are separate transactions. An interruption after saving can leave a recovery copy. Standard duplicate and revision guards still apply. Bulk and historical reviews bypass this file. The bank stays at schema v6.
+
+## Local final-answer evaluation
+
+On Submit the practice service locks the response and stores a deterministic check against the pinned revision in the same transaction. Compare reveals the key. No grading occurs during typing, hint requests, skips, study reveals or written mocks. Previously submitted sessions retain their existing review path. Rate records the decision, optional reasoning grade and any override with the normal attempt and recall transaction.
+
+The final-1 parser translates a restricted grammar into SymPy sparse polynomials over exact rationals. It never passes user text to a Python evaluator or symbolic string parser. All single-letter generators are constructed in advance. Division requires a provably nonzero constant denominator. Powers require bounded nonnegative integers and the zeroth power requires a nonzero constant base. No point sampling or cancellation across domain restrictions is used.
+
+Each side is limited to 256 characters, 96 tokens, 12 levels of parentheses, degree 20, 64 terms, 4096-bit coefficient components and a budget of 2048 term products. Decimal literals have at most 64 characters and three exponent digits. Inputs outside the grammar or limits abstain. Multi-select comparisons use distinct ASCII labels as unordered sets. No private material is sent to a grading service.

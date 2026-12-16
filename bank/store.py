@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from bank.model import CONTEXT, check, validate
+from bank.model import CONTEXT, TOLERANCES, check, validate
 from bank.storage import database_path, private_directory
 from bank.taxonomy import Vocabulary
 from bank import study_store, interviews
@@ -39,7 +39,7 @@ def parse(raw: bytes) -> list[dict]:
 def unpack(raw: bytes) -> tuple[list[dict], list[dict]]:
     doc = json.loads(raw, object_pairs_hook=unique_keys)
     terms = []
-    if isinstance(doc, dict) and type(doc.get("version")) is int and doc["version"] in (2, 3):
+    if isinstance(doc, dict) and type(doc.get("version")) is int and doc["version"] in (2, 3, 4):
         check("taxonomy" in doc, "Missing taxonomy.")
         terms = Vocabulary(doc.pop("taxonomy")).terms
         doc["version"] = 1
@@ -81,7 +81,8 @@ def snapshot(db: sqlite3.Connection) -> bytes:
                 s["origin"] == "Personal assessment" or set(CONTEXT).intersection(s)
                 for s in r["data"]["sources"])
             for r in doc["rows"])
-        doc.update(version=3 if extended else 2, taxonomy=terms)
+        with_tolerance = any(set(TOLERANCES).intersection(r["data"]) for r in doc["rows"])
+        doc.update(version=4 if with_tolerance else 3 if extended else 2, taxonomy=terms)
     return json.dumps(doc, indent=2, ensure_ascii=False).encode()
 
 

@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 from fsrs import Card, Rating, Scheduler
 
+from bank.grading import evaluate, REASONING
 from bank.interviews import Preparation, select_mock
 from bank.model import check, matches, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 
@@ -230,6 +231,8 @@ class Practice:
                 elif action in ("Submit", "Unable", "Skip", "Reveal"):
                     check(action != "Submit" or item["answer"].strip(), "Enter an answer or choose Unable.")
                     item.update(submitted=stamp, kind=action)
+                    if action == "Submit" and s["mode"] != "Mock":
+                        item["evaluation"] = evaluate(self.question(item), item["answer"])
                     if action in ("Reveal", "Unable"):
                         item["revealed"] = stamp
                     if action == "Skip":
@@ -239,11 +242,23 @@ class Practice:
 
     def _finish(self, s: dict, time: datetime, grade: str | None = None, confidence: int | None = None,
                 errors: tuple = (), assisted: bool = False, rating: str | None = None,
-                transfer: bool = False, rubric: dict | None = None, feedback: str = "") -> None:
+                transfer: bool = False, rubric: dict | None = None, feedback: str = "",
+                override_reason: str = "", reasoning: str | None = None) -> None:
         item = s["item"]
         attempted = item["kind"] in ("Submit", "Unable")
         mock = s["mode"] == "Mock"
-        open_response = mock or behavioral(self.question(item))
+        q = self.question(item)
+        open_response = mock or behavioral(q)
+        result = item.get("evaluation")
+        verdict = result and result["verdict"]
+        check(reasoning is None or (result and result["method"] != "choices" and reasoning in REASONING),
+              "Choose a reasoning assessment for a mathematical submission.")
+        check(isinstance(override_reason, str), "Invalid override reason.")
+        reason = override_reason.strip()
+        overridden = bool(verdict and grade is not None and grade != verdict)
+        check(bool(reason) == overridden, "An override requires a different grade and a written reason.")
+        if verdict and not overridden:
+            grade = verdict
         check(isinstance(feedback, str) and (not feedback or (attempted and open_response)),
               "Feedback requires an open response.")
         rubric = rubric or {}
@@ -252,6 +267,8 @@ class Practice:
                       for k, v in rubric.items()), "Rubric dimensions must be rated 1–5.")
         if attempted:
             valid_grade = grade in (*GRADES, *RUBRIC_FIT, None) if open_response else grade in GRADES
+            if result and not verdict and grade is None:
+                valid_grade = True  # Abstentions may remain unscored.
             valid_level = confidence is None or (type(confidence) is int and confidence in range(1, 6))
             if mock:
                 valid_grade = grade in (*RUBRIC_FIT, None)
@@ -265,7 +282,10 @@ class Practice:
                  post_confidence_at=time.isoformat() if confidence else None, errors=list(errors),
                  assisted=bool(item["hints"] or assisted), independent=bool(item["kind"] == "Submit"
                  and not item["hints"] and not assisted), rating=rating)
-        a.update(grading="self", rubric_scores=rubric, open_response=open_response)
+        a.update(grading="objective" if verdict and not overridden else "self",
+                 rubric_scores=rubric, open_response=open_response)
+        if result:
+            a.update(reasoning_grade=reasoning, override_reason=reason)
         if open_response:
             a.update(feedback=feedback, response_format="written")
         if transfer:

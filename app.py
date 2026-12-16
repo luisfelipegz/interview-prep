@@ -13,7 +13,7 @@ from bank.storage import data_home, save_export
 from bank.model import ValidationError
 from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary
-from bank.model import validate, status, VERIFICATION
+from bank.model import validate, status, VERIFICATION, TOLERANCES
 from bank.interview_ui import interviews, launch
 from bank.study_ui import study_page
 from bank.drafts import EntryDraft
@@ -207,6 +207,11 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
     if layout == "research":
         tags(st, "stories", "Relevant projects · story keys")
 
+    if answer == "Multiple choice":
+        st.caption("Short answer accepts a choice label or a comma-separated set such as A, C.")
+    elif layout in ("standard", "math"):
+        st.caption("Use Short answer for the final value or expression. Put the derivation in Solution.")
+
     def area(field: str) -> None:
         hints = {"solution": "Use fenced code blocks with a language." if layout == "code"
                  else "Use $…$ inline and $$…$$ on separate lines for display math."}
@@ -254,12 +259,23 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
     more = st.button("Add another source", key=prefix+"more")
     details = tuple(k for k in ("hints", "alternatives", "mistakes", "citations",
                                 "canonical", "solution", "answer_notes", "rubric") if k not in primary)
-    with section("Hints and solution details", details):
+    with section("Hints and solution details", (*details, *TOLERANCES)):
         for field in details:
             area(field)
         decision = select(st, "decision", "Manual verification", ["Automatic default", *VERIFICATION[1:]],
                           "Automatic default")
-        st.caption("Reference · " + status(q) + ". Changed answers reset to unverified unless manually confirmed.")
+        reference_state = st.empty()
+        if ((layout in ("standard", "math") and answer != "Multiple choice")
+                or any(saved.get(k) or q.get(k) for k in TOLERANCES)):
+            st.caption("Numeric comparison defaults to exact. Relative tolerance is a fraction of the expected magnitude.")
+            for col, field in zip(st.columns(2), TOLERANCES):
+                value = col.text_input(field.replace("_", " ").capitalize(),
+                                       initial(field, q.get(field, "")), placeholder="0",
+                                       key=prefix+field, on_change=reset_confirmation).strip()
+                if value:
+                    data[field] = value
+                else:
+                    data.pop(field, None)
     advanced = ("tracks", "priority", "difficulty", "target")
     if "stories" not in defaults:
         advanced += ("stories",)
@@ -271,11 +287,12 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                                     q["difficulty"] or None, True) or ""
         data["priority"] = text(st, "priority", "Preparation priority", q["priority"])
         data["target"] = text(st, "target", label("target"), q["target"])
-    changed = any(q.get(k, "") != data[k] for k in ("prompt", *labels))
+    changed = any(q.get(k, "") != data.get(k, "") for k in ("prompt", *labels, *TOLERANCES))
     data["verification"] = decision if decision != "Automatic default" else (
         "unverified" if changed else status(q))
     if status(data) == "missing":
         data["verification"] = "missing"
+    reference_state.caption("Reference · " + status(data) + ". Confirm only after checking the answer.")
     with preview.container():
         if st.toggle("Preview Markdown and math", key=prefix+"preview"):
             with st.container(border=True):

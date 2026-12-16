@@ -1,0 +1,183 @@
+"""Synthetic final-answer checks, revision pinning and review integrity."""
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from streamlit.testing.v1 import AppTest
+
+from bank.analytics import read_history
+from bank.grading import evaluate
+from bank.ingest import extract
+from bank.model import status
+from bank.practice import Practice
+from bank.store import Bank
+from tests.test_bank import example
+
+
+class Answers(TestCase):
+    def result(self, expected: str, given: str, **options: str) -> str | None:
+        q = dict(type="Mathematics", canonical=expected)
+        return evaluate(q | options, given)["verdict"]
+
+    def test_exact_and_approximate(self) -> None:
+        for value in ("-2", "−2.00", "-4/2", "-.2e1", "-20E-1", r"$\frac{-6}{3}$"):
+            with self.subTest(value=value):
+                self.assertEqual(self.result("-2", value), "Correct")
+        self.assertEqual(self.result("1/3", ".3333333333333333"), "Incorrect")
+        self.assertEqual(self.result(".3", ".1+.2"), "Correct")
+        self.assertEqual(self.result("0", "1e-9", absolute_tolerance="1e-9"), "Correct")
+        self.assertEqual(self.result("0", "1e-9", relative_tolerance="1"), "Incorrect")
+        self.assertEqual(self.result("-200", "-202", relative_tolerance=".01"), "Correct")
+        self.assertEqual(self.result("-200", "-202.01", relative_tolerance=".01"), "Incorrect")
+
+    def test_polynomial_identities(self) -> None:
+        for a, b in [("(x+1)^2", "x**2 + 2x + 1"), ("(x+y)(x-y)", "x^2-y^2"),
+                     ("2*(x/4)", r"\frac{x}{2}"), ("-x^{2}", "-(x*x)"),
+                     ("(x+1)/2", "0.5x + .5")]:
+            self.assertEqual(self.result(a, b), "Correct")
+        self.assertEqual(self.result("x^2", "x"), "Incorrect")
+        self.assertEqual(self.result("(-x)^2", "-x^2"), "Incorrect")
+
+    def test_reject_domain_changes_code_and_excessive_work(self) -> None:
+        for text in ("x/x", "(x^2-1)/(x-1)", "0*(1/x)", "sqrt(x^2)", "1/0", "0^0",
+                     "x^0", "1/2x", "x^-1", "nan", "Inf", "2=2", "__import__('os')",
+                     "1e999999999999999", "1" * 10000, "("*30+"1"+")"*30,
+                     "(x+y+z+a+b+c)^20", "(1e999)^20", "2**100000000", "1+"*100+"1"):
+            with self.subTest(text=text[:20]):
+                self.assertIsNone(self.result(text, text))
+        with TemporaryDirectory() as home:
+            marker = Path(home) / "marker"
+            self.assertIsNone(self.result("1", f"open('{marker}', 'w')"))
+            self.assertFalse(marker.exists())
+
+    def test_selection_sets(self) -> None:
+        opts = {"answer_format": "Multiple choice"}
+        self.assertEqual(self.result("C", "c", **opts), "Correct")
+        self.assertEqual(self.result("B, A", "a;b", **opts), "Correct")
+        self.assertEqual(self.result("2,3", "2", **opts), "Incorrect")
+        self.assertIsNone(self.result("3", "3,3", **opts))
+        self.assertIsNone(self.result("A", "A or B", **opts))
+
+    def test_specialized_questions_and_missing_key(self) -> None:
+        for kind in ("Coding", "HR", "Behavioral", "Research", "Technical experience"):
+            self.assertIsNone(evaluate(dict(type=kind, canonical="1"), "1"))
+        for fmt in ("Code", "Research discussion", "Open response", "Presentation"):
+            self.assertIsNone(evaluate(dict(type="Math", answer_format=fmt, canonical="1"), "1"))
+        self.assertIsNone(evaluate(dict(type="Quantitative", solution="1"), "1")["verdict"])
+        self.assertEqual(status({"canonical": "-2", "verification": "missing"}), "unverified")
+        self.assertEqual(status({"verification": "verified", "canonical": "  "}), "missing")
+
+
+class Review(TestCase):
+    def setUp(self) -> None:
+        home = TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
+        self.bank = Bank(self.home)
+        self.addCleanup(self.bank.db.close)
+        self.practice = Practice(self.bank.db)
+        self.q = dict(example(), type="Mathematics", answer_format="Derivation",
+                      canonical="-2", verification="missing", solution="Synthetic derivation")
+
+    def act(self, action: str, **kwargs: object) -> None:
+        self.practice.act(self.practice.session(), action, **kwargs)
+
+    def submit(self, given: str) -> None:
+        self.practice.start("Mixed", {}, 1)
+        self.act("Submit", answer=given, pre_confidence=4, why="Symmetric terms cancel.")
+        self.act("Compare")
+
+    def test_capture_edit_and_preview_status(self) -> None:
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+            app = AppTest.from_file("../app.py", default_timeout=15).run()
+            app.radio[0].set_value("Add question").run()
+            app.text_area[0].input("Synthetic difference")
+            next(s for s in app.selectbox if s.label == "Question type").select("Mathematics").run()
+            next(s for s in app.text_area if s.label == "Short answer").input("-2").run()
+            self.assertTrue(any("Reference · unverified" in c.value for c in app.caption))
+            for action in ("Save question", "Edit question", "Save question"):
+                next(b for b in app.button if b.label == action).click().run()
+                self.assertFalse(app.error)
+        self.assertEqual([r["data"]["canonical"] for r in self.bank.rows()], ["-2", "-2"])
+
+    def test_old_key_and_revision_pinning(self) -> None:
+        key = self.bank.save(self.q)
+        self.practice.start("Mixed", {}, 1)
+        self.bank.save(dict(self.q, canonical="9"), self.bank.rows()[0])
+        self.act("Hint", pre_confidence=3)
+        self.act("Submit", answer="-4/2")
+        item = self.practice.session()["item"]
+        self.assertFalse(item["revealed"])
+        self.assertEqual(item["evaluation"]["verdict"], "Correct")
+        self.assertEqual(self.practice.question(item), self.q)
+        self.act("Compare")
+        self.act("Rate", reasoning="Needs revision", rating="Hard")
+        event, = self.practice.attempts()
+        self.assertEqual((event["grading"], event["grade"], event["reasoning_grade"]),
+                         ("objective", "Correct", "Needs revision"))
+        self.assertTrue(event["assisted"])
+        self.assertEqual(event["pre_confidence"], 3)
+        self.assertEqual(event["solution_revision"], 1)
+        self.assertIn(key, self.practice.cards())
+        obs, = read_history(self.bank.db)[0]
+        self.assertEqual((obs.source, obs.success), ("objective", True))
+        self.bank.restore(self.bank.backup())
+        self.assertEqual(self.practice.attempts(), [event])
+
+    def test_reasoning_independent_and_override_audit(self) -> None:
+        self.bank.save(self.q)
+        self.submit("2")
+        self.act("Rate", rating="Good", reasoning="Sound")
+        self.assertFalse(read_history(self.bank.db)[0][0].success)
+        self.submit("2")
+        with self.assertRaises(ValueError):
+            self.act("Rate", grade="Correct", rating="Good", override_reason=" ")
+        self.act("Rate", grade="Correct", rating="Good", override_reason="Synthetic key error")
+        event = self.practice.attempts()[-1]
+        self.assertEqual(event["evaluation"]["verdict"], "Incorrect")
+        self.assertEqual(event["override_reason"], "Synthetic key error")
+        self.assertEqual((event["grading"], event["grade"]), ("self", "Correct"))
+        self.assertEqual(read_history(self.bank.db)[0][-1].source, "self")
+
+    def test_choice_review_and_reopen(self) -> None:
+        self.bank.save(dict(self.q, answer_format="Multiple choice", canonical="B, C"))
+        self.practice.start("Mixed", {}, 1)
+        self.act("Submit", answer="C, b", pre_confidence=4)
+        restored = Bank(self.home)
+        self.addCleanup(restored.db.close)
+        self.practice = Practice(restored.db)
+        self.act("Compare")
+        self.act("Rate", rating="Easy")
+        event, = self.practice.attempts()
+        self.assertEqual((event["grade"], event["grading"]), ("Correct", "objective"))
+        self.assertIsNone(event["reasoning_grade"])
+
+    def test_missing_reference_unscored(self) -> None:
+        self.bank.save(dict(self.q, solution="", canonical="", answer_notes=""))
+        self.submit("13")
+        self.act("Rate", rating="Again")
+        event, = self.practice.attempts()
+        self.assertIsNone(event["grade"])
+        self.assertIn("No short answer", event["evaluation"]["explanation"])
+        self.assertIsNone(read_history(self.bank.db)[0][0].success)
+
+    def test_tolerance_round_trip_and_validation(self) -> None:
+        for bad in ("-1", "inf", "1e99999", "0/0"):
+            with self.assertRaises(ValueError):
+                self.bank.save(dict(self.q, absolute_tolerance=bad))
+        q = dict(self.q, absolute_tolerance=".05", relative_tolerance="1e-6")
+        item, = extract(json.dumps([q]), True)
+        self.bank.commit_review([item], self.bank.export())
+        self.submit("-2.04")
+        self.act("Rate", rating="Easy")
+        snapshot = self.bank.export()
+        self.assertEqual(json.loads(snapshot)["version"], 4)
+        self.assertNotIn(b"Symmetric terms", snapshot)
+        other = Bank(self.home / "copy")
+        self.addCleanup(other.db.close)
+        other.merge(snapshot)
+        self.assertEqual(other.export(), snapshot)
+        self.assertEqual(self.practice.attempts()[0]["grade"], "Correct")

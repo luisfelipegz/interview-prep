@@ -54,7 +54,7 @@ Keep attempts as the source of truth. Derive summaries from the revision shown a
 
 ## Milestone 4 measurement rules
 
-Analytics uses schema v3 without changing existing rows. New attempt payloads add grading (self), open_response (boolean) and rubric_scores (a sparse map). Without a grading field, prior practice is self-assessed. Only an explicit objective label enters the objective view. Unknown sources are excluded and flagged. No FSRS rating, conversation statement, error label or reference verification can supply a correctness grade.
+Analytics uses schema v3 without changing existing rows. Attempt payloads support grading (self or objective), open_response (boolean) and rubric_scores (a sparse map). Without a grading field, prior practice is self-assessed. Only an explicit objective label enters the objective view. Unknown sources are excluded and flagged. No FSRS rating, conversation statement, error label or reference verification can supply a correctness grade.
 
 ### Observation and denominators
 
@@ -155,6 +155,14 @@ One UUID identifies each question across revisions. The v6 migration creates a p
 
 Each source can record one occurrence using optional strings `assessment_format`, `role` and `date` (YYYY-MM-DD). Keep the company's evidence in the same record with its origin, reference, URL, confidence and review flag. Use separate entries for separate companies when adding occurrence details. Existing multi-company evidence remains valid without occurrence details. A custom format follows the same alias, archive and revision rules as other categories.
 
-Optional question-level `answer_format` supports Short answer, Code, Derivation and Multiple choice for self-rated correctness. Open response, Research discussion, Behavioral response and Presentation use rubric fit. Missing format keeps the previous grading rules. Mocks always assess communication separately. No automatic code execution or objective grading occurs.
+Optional question-level `answer_format` supports Short answer, Code, Derivation and Multiple choice. Supported final answers use local grading, while code stays manual. Open response, Research discussion, Behavioral response and Presentation use rubric fit. Missing format keeps the previous grading rules. Mocks always assess communication separately. No automatic code execution or objective grading occurs.
 
 Bank snapshots use v3 if any revision contains the new fields or Personal assessment origin, or the saved taxonomy includes assessment formats. Other v2 snapshots retain their exact digest for pending reviews. Import accepts v1 through v3. Only SQLite backups include sessions, schedules, private preparation and study records.
+
+## Milestone 6.7 grading and JSON v4
+
+SQLite stays at v6. A reference exists when the pinned revision contains a nonempty canonical answer, rubric, solution or sample response. A stale missing flag reads as unverified when content exists. Only canonical supplies the automatic key. No historical rows are rewritten.
+
+Optional absolute_tolerance and relative_tolerance strings on the revision default to exact comparison. They use nonnegative decimal or scientific notation. A bank containing either field exports as v4. Import accepts v1 through v4. Banks without these fields keep their earlier export version.
+
+For a submitted check, evaluation stores engine, method, verdict (nullable), explanation, reference status and applicable tolerances. The recorded grade is objective when the automatic verdict stands. Overrides record the replacement under self with override_reason and retain the original check. Abstentions can remain unscored. Optional reasoning_grade is always self-assessed and excluded from correctness. The private SQLite backup carries these records. Question exports exclude attempts and override reasons.
