@@ -18,6 +18,7 @@ from bank.history_review import Reviews, approved
 from bank.ingest import review_matches
 from bank.practice import Practice
 from bank.store import Bank
+from tests import visit
 from tests.test_bank import example
 
 
@@ -268,7 +269,7 @@ class Review(unittest.TestCase):
     def test_streamlit_selection(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
-            app.radio[0].set_value("Historical recovery").run()
+            visit(app, "Historical recovery")
 
             def click(label: str) -> None:
                 next(b for b in app.button if b.label == label).click().run()
@@ -300,7 +301,7 @@ class Review(unittest.TestCase):
         key = self.queue.create(extract("Prompt with a private phrase?", "Answer: 42"))
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
-            app.radio[0].set_value("Historical recovery").run()
+            visit(app, "Historical recovery")
 
             def click(label: str) -> None:
                 next(b for b in app.button if b.label == label).click().run()

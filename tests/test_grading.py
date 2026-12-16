@@ -14,6 +14,7 @@ from bank.ingest import extract
 from bank.model import status
 from bank.practice import Practice
 from bank.store import Bank
+from tests import visit
 from tests.test_bank import example
 
 
@@ -100,10 +101,30 @@ class Review(TestCase):
         self.act("Submit", answer=given, pre_confidence=4, why="Symmetric terms cancel.")
         self.act("Compare")
 
+    def test_quick_review_without_reveal(self) -> None:
+        key = self.bank.save(self.q)
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+            app = AppTest.from_file("../app.py", default_timeout=15).run()
+            self.assertEqual(app.sidebar.radio[0].options, ["Home", "Question Bank", "Practice", "Progress"])
+            next(b for b in app.button if b.label == "Start practicing").click().run()
+            self.act("Submit", answer="-2", pre_confidence=4)
+            app.run()
+            self.assertFalse(any("Synthetic derivation" in m.value for m in app.markdown))
+            next(s for s in app.selectbox if s.label == "FSRS recall").select("Good")
+            next(b for b in app.button if b.label == "Finish review").click().run()
+            self.assertFalse(app.exception)
+            app.sidebar.radio[0].set_value("Home").run()
+            self.assertFalse(app.exception)
+            self.assertEqual(next(m.value for m in app.metric if m.label == "Attempts today"), "1")
+        attempt, = self.practice.attempts()
+        self.assertIsNone(attempt["revealed"])
+        self.assertEqual(attempt["grade"], "Correct")
+        self.assertIn(key, self.practice.cards())
+
     def test_capture_edit_and_preview_status(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
-            app.radio[0].set_value("Add question").run()
+            visit(app, "Add question")
             app.text_area[0].input("Synthetic difference")
             next(s for s in app.selectbox if s.label == "Question type").select("Mathematics").run()
             next(s for s in app.text_area if s.label == "Reference answer").input("-2").run()

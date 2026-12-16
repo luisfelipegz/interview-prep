@@ -17,10 +17,12 @@ from bank.model import validate, status, VERIFICATION, TOLERANCES
 from bank.interview_ui import interviews, launch
 from bank.study_ui import study_page
 from bank.drafts import EntryDraft
-from bank.practice import Practice
+from bank.analytics import read_history, workload
+from bank.study_store import Study
+from bank.practice import Practice, utc
 from bank.analytics_ui import dashboard
 from bank.history_ui import historical
-from bank.practice_ui import practice, reference
+from bank.practice_ui import practice, reference, report
 
 st.set_page_config(page_title="Interview Prep", layout="wide")
 DEFAULTS = {
@@ -356,6 +358,7 @@ def reset(message: str, finish_batch: bool = False) -> None:
                                    if k in st.session_state}
     if "saved_question" in st.session_state:
         keep["saved_question"] = st.session_state["saved_question"]
+    keep["next_workspace"] = "Practice" if st.session_state.get("return_to_review") else "Question Bank"
     st.session_state.clear()
     st.session_state.update(keep)
     st.session_state["message"] = message
@@ -378,8 +381,6 @@ def transfer(bank: Bank, rows: list[dict]) -> None:
             reset(f"Added {bank.merge(raw)} revisions.")
     st.subheader("Local recovery")
     st.caption("SQLite backups include private practice, interview and study records. JSON and Markdown cover the bank only.")
-    if st.checkbox("Show private storage location"):
-        st.text(str(bank.folder))
     if st.button("Create backup"):
         st.success(bank.backup().name)
     choices = sorted(bank.folder.glob("snapshot-*.sqlite3"), reverse=True)
@@ -550,76 +551,164 @@ def review(bank: Bank, rows: list[dict]) -> None:
         st.rerun()
 
 
+PRIMARY = ("Home", "Question Bank", "Practice", "Progress")
+
+
+def go(area: str | None, section: str = "") -> None:
+    st.session_state.workspace = area
+    st.session_state.section = section
+
+
+def main_area_changed() -> None:
+    st.session_state.pop("section", None)
+
+
+def home(bank: Bank, rows: list[dict], service: Practice) -> None:
+    now = utc()
+    active = [r for r in rows if r["data"]["status"] == "Active"]
+    history, _ = read_history(bank.db)
+    due = workload(bank.db, rows, now, {})["overdue"]
+    recent = [a for a in history if a.kind in ("Submit", "Unable")
+              and 0 <= (now.date() - a.time.date()).days < 7]
+    today = sum(a.time.date() == now.date() for a in recent)
+    tasks = Study(bank.db).items("plan").get(str(now.date()), {}).get("tasks", [])
+    remaining = [t for t in tasks if not t["done"]]
+    st.subheader("Today")
+    st.caption(now.strftime("%A, %d %B · UTC"))
+    for col, name, count in zip(st.columns(3), ("Due now", "Attempts today", "Active questions"),
+                                (due, today, len(active))):
+        col.metric(name, count)
+
+    pending = service.session()
+    if pending:
+        st.info("A review is waiting for you." if pending["item"]["submitted"] else "Your session is ready to resume.")
+    elif due:
+        st.write("Start with your due reviews.")
+    elif not active:
+        st.info("Add a question or activate a draft with a source to start practicing.")
+    else:
+        st.write("No reviews due. Try a short mix of new and familiar questions.")
+    actions = st.container(horizontal=True)
+    if actions.button("Resume session" if pending else "Start practicing", type="primary"):
+        if active and not pending:
+            service.start("Due" if due else "Mixed", {}, 5)
+        st.session_state.open_practice = True
+        st.rerun()
+    actions.button("Add question", on_click=go, args=("Question Bank", "Add question"))
+    if tasks:
+        st.progress(1 - len(remaining) / len(tasks), text=f"{len(tasks)-len(remaining)} of {len(tasks)} study tasks complete")
+        if remaining:
+            st.text("Next · " + remaining[0]["objective"])
+    st.caption(f"Last 7 days · {len(recent)} attempts across {len({a.key for a in recent})} questions")
+    st.button("Study recommendations", type="tertiary", on_click=go, args=("Progress", "Study"))
+
+
 def main(bank: Bank) -> None:
-    st.title("Interview Prep")
-    if message := st.session_state.pop("message", ""):
-        st.success(message)
-    if st.session_state.pop("open_practice", False):
-        st.session_state.workspace = "Practice"
-    if qid := st.session_state.pop("prepare_next", None):
-        st.session_state.workspace = "Interviews"
-        st.session_state.interview_section = "Prepared answers"
-        st.session_state.prep_question = qid
-    if "workspace" not in st.session_state:
-        st.session_state.workspace = "Practice" if Practice(bank.db).session() else "Library"
-    areas = {"Dashboard": "Dashboard", "Library": "Question Bank", "Add question": "Add question",
-             "Practice": "Practice", "Interviews": "Mock interviews & preparation",
-             "Study": "Study", "Analytics": "Analytics", "Bulk import": "Bulk import",
-             "Historical recovery": "Historical recovery", "Taxonomy": "Taxonomy",
-             "Data": "Data & settings"}
-    page = st.sidebar.radio("Workspace", list(areas), format_func=areas.get, key="workspace")
-    if page != "Practice":
-        st.session_state.pop("draft_base", None)
-        st.session_state.pop("completed_review", None)
+    state = st.session_state
+    service = Practice(bank.db)
     rows = bank.rows()
-    if page == "Dashboard":
-        latest = current(rows)
-        st.subheader("Your question bank")
-        for col, state in zip(st.columns(3), STATUS):
-            col.metric(state, sum(r["data"]["status"] == state for r in latest))
-        st.caption("Save every prompt once. Add sources for new encounters and prepare multiple responses on the same question.")
-        def go(target: str) -> None:
-            st.session_state.workspace = target
-        actions = st.container(horizontal=True)
-        for target in ("Add question", "Library", "Practice", "Interviews"):
-            name = "Resume session" if target == "Practice" and Practice(bank.db).session() else areas[target]
-            actions.button(name, on_click=go, args=(target,))
-    elif page == "Interviews":
-        interviews(bank.db, current(rows))
-    elif page == "Study":
-        study_page(bank.db, current(rows))
-    elif page == "Practice":
-        practice(Practice(bank.db), current(rows), render)
-    elif page == "Analytics":
-        dashboard(bank, current(rows))
-    elif page == "Historical recovery":
-        historical(bank, rows, edit)
-    elif page == "Bulk import":
-        review(bank, rows)
-    elif page == "Taxonomy":
-        taxonomy(bank.vocabulary(rows), bank)
-    elif page == "Data":
-        transfer(bank, rows)
-    elif page == "Add question":
-        edit(bank, rows, None)
+    latest = current(rows)
+    st.title("Interview Prep")
+    if message := state.pop("message", ""):
+        st.success(message)
+    if target := state.pop("next_workspace", None):
+        go(target)
+    elif "workspace" not in state:
+        go("Practice" if service.session() else "Home")
+    if state.pop("open_practice", False):
+        go("Practice")
+        state.pop("completed_review", None)
+    if qid := state.pop("prepare_next", None):
+        go("Practice", "Interviews")
+        state.interview_section = "Prepared answers"
+        state.prep_question = qid
+    if qid := state.pop("edit_question", None):
+        row = next((r for r in latest if r["id"] == qid), None)
+        if row:
+            state.update(editing=row, baseline=rows, return_to_review=True)
+            go("Question Bank")
+
+    area = st.sidebar.radio("Workspace", PRIMARY, index=None, key="workspace",
+                            on_change=main_area_changed, label_visibility="collapsed")
+    st.sidebar.divider()
+    st.sidebar.button("Settings", icon=":material/settings:", type="tertiary", on_click=go, args=(None,))
+    section = state.get("section", "")
+    if area != "Practice" or section:
+        state.pop("draft_base", None)
+        state.pop("completed_review", None)
+
+    if area == "Home":
+        home(bank, latest, service)
+    elif area is None:
+        st.subheader("Settings")
+        tab = st.segmented_control("Settings area", ["Data & privacy", "Taxonomy"],
+                                   default="Data & privacy", label_visibility="collapsed")
+        if tab == "Taxonomy":
+            taxonomy(bank.vocabulary(rows), bank)
+        else:
+            with st.expander("Privacy and local storage"):
+                st.caption("Questions, answers and history stay on this device. Files are plaintext. "
+                           "Use INTERVIEW_PREP_HOME before launch to choose a private directory outside Git.")
+                if st.checkbox("Show private storage location"):
+                    st.text(str(bank.folder))
+            transfer(bank, rows)
+    elif area == "Practice":
+        if section == "Interviews":
+            st.button("Back to practice", type="tertiary", on_click=go, args=("Practice",))
+            interviews(bank.db, latest)
+        else:
+            if not service.session() and not state.get("completed_review"):
+                st.button("Mock interviews & preparation", type="tertiary", on_click=go,
+                          args=("Practice", "Interviews"))
+            practice(service, latest, render)
+    elif area == "Progress":
+        tab = st.segmented_control("Progress view", ["Analytics", "Study", "Review history"],
+                                   default="Study" if section == "Study" else "Analytics",
+                                   label_visibility="collapsed")
+        if tab == "Study":
+            study_page(bank.db, latest)
+        elif tab == "Review history":
+            labels = service.session_labels()
+            if labels:
+                sid = st.selectbox("Completed session", list(labels), format_func=labels.get)
+                report(service, sid)
+            else:
+                st.info("Completed practice sessions will appear here.")
+        else:
+            dashboard(bank, latest)
+    elif section:
+        st.button("Back to Question Bank", type="tertiary", on_click=go, args=("Question Bank",))
+        if section == "Add question":
+            edit(bank, rows, None)
+        elif section == "Bulk import":
+            review(bank, rows)
+        elif section == "Historical recovery":
+            historical(bank, rows, edit)
     elif "editing" in st.session_state:
         if st.button("Close editor · keep draft"):
             reset("Editor closed. Reopen this revision to resume unfinished changes.")
         edit(bank, st.session_state["baseline"], st.session_state["editing"])
     else:
-        st.subheader("Question Bank")
+        with st.container(horizontal=True):
+            st.subheader("Question Bank")
+            st.button("Add question", type="primary", on_click=go, args=("Question Bank", "Add question"))
+            with st.popover("Import"):
+                for destination in ("Bulk import", "Historical recovery"):
+                    st.button(destination, on_click=go, args=("Question Bank", destination))
         query = st.text_input("Search", placeholder="Search questions, answers and evidence")
         filters = {}
         vocab = bank.vocabulary(rows)
-        with st.sidebar.expander("Filters", expanded=True):
+        with st.expander("Filters"):
+            st.caption(" · ".join(f"{status} {sum(r['data']['status'] == status for r in latest)}"
+                                  for status in STATUS))
             for k in ("status", "type", "topics", "assessment_format", "origin", "companies",
                       "tracks", "answer_format", "difficulty",
                       "skills", "techniques", "subtopics", "stories", "priority"):
                 filters[k] = st.selectbox(label(k), vocab.names(k, True) if k in FIELDS else options(rows, k), index=None, placeholder="All")
-        found = {r["id"]: r for r in current(rows) if matches(r["data"], query, filters)}
+        found = {r["id"]: r for r in latest if matches(r["data"], query, filters)}
         st.caption("1 question" if len(found) == 1 else f"{len(found)} questions")
         if not found:
-            st.info("No matches. Clear filters or choose Add question in the sidebar.")
+            st.info("No matches. Clear filters or choose Add question above.")
             return
         saved = st.session_state.pop("saved_question", None)
         if saved in found:

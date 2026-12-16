@@ -143,3 +143,9 @@ On Submit the practice service locks the response and stores a deterministic che
 The final-2 parser translates a restricted grammar into SymPy sparse polynomials over exact rationals. It never passes user text to a Python evaluator or symbolic string parser. All single-letter generators are constructed in advance. Division requires a provably nonzero constant denominator. Powers require bounded nonnegative integers and the zeroth power requires a nonzero constant base. No point sampling or cancellation across domain restrictions is used.
 
 Each side is limited to 256 characters, 96 tokens, 12 levels of parentheses, degree 20, 64 terms, 4096-bit coefficient components and a budget of 2048 term products. Decimal literals have at most 64 characters and three exponent digits. Inputs outside the grammar or limits abstain. Multi-select comparisons use distinct ASCII labels as unordered sets. Simple square roots with nonnegative rational radicands compare using the signed square, which preserves equality and sign on the reals. Nonexact comparisons with configured tolerances abstain for radicals. No private material is sent to a grading service.
+
+## Navigation and review
+
+Streamlit session state selects one of four workspaces and a local subview. Settings opens separately. Home reads the same UTC practice observations, FSRS workload and saved tasks as Progress. Attempt counts exclude skips and reveal-only exposures. Session recovery reads SQLite independently of the selected view.
+
+An automatic verdict allows rating a submitted answer without recording a solution reveal. Manual comparisons retain their reveal step. The practice view sends only a question ID to the bank editor. The editor loads the latest revision and saves through normal revision checks. Returning to practice preserves the pinned reference until an explicit restart. These changes require no storage migration.

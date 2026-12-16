@@ -20,7 +20,13 @@ For example, suppose a fictional probability problem appears in a book and later
 4. Filter **Question Bank** by topic across sources or by reviewed company across formats. Selecting both a company and a format requires the same encounter. Source origin checks whether the question has that source anywhere. Search includes source references, roles and dates. **Taxonomy** manages assessment formats and question categories.
 5. In **Practice**, use **Flashcard recall** for brief answers, **Due** for scheduled cards or **Mixed** to vary topics. Set the time budget to zero for untimed work. A positive budget counts active response time and stops after the current response. Independent practice is a session activity. It never fills in a missing assessment format.
 
-**Dashboard** links to everyday actions. **Mock interviews & preparation** includes Story bank, Prepared answers and Research preparation. Research preparation opens the same answer records with Research selected for new variants. Study and Analytics retain their histories. Bulk import, Historical recovery, Taxonomy and Data & settings remain direct sidebar destinations.
+## Finding your way
+
+- **Home** shows due reviews, today's recorded attempts, recent activity and the next unfinished study task. **Start practicing** starts up to five due questions, or a mixed session if none are due. An unfinished session takes precedence.
+- **Question Bank** opens search and editing. Expand **Filters** for category and source filters or open **Import** for bulk entry and historical recovery.
+- **Practice** offers timed and untimed queues, spaced repetition and **Mock interviews & preparation**. Open preparation for stories, prepared answers and research variants.
+- **Progress** opens Analytics. Select **Study** for recommendations, plans and resources, or **Review history** for completed sessions.
+- **Settings** below the divider contains data transfers, local privacy information and taxonomy management.
 
 ## Adaptive question entry
 
@@ -73,7 +79,7 @@ Open http://127.0.0.1:8501 if your browser does not open. Stop with Ctrl+C. Subs
 
 The app creates the directory and an empty SQLite bank automatically on first use. Existing macOS banks remain in place. Before launching, you can set **INTERVIEW_PREP_HOME** to a dedicated absolute path. For example, on macOS or Linux use `export INTERVIEW_PREP_HOME="$HOME/.private-interview-prep"`. In PowerShell use `$env:INTERVIEW_PREP_HOME = Join-Path $env:LOCALAPPDATA 'Interview Prep Private'`. Changing this setting selects a different bank. It does not copy or delete files. For an older non-macOS installation using the previous macOS-style folder, select that existing directory explicitly or restore a trusted backup.
 
-Use **Data & settings → Show private storage location** to check your active location. Paths inside the source tree or a detected Git checkout are refused even if ignored. On macOS and Linux the folder must be owned by you with no group or other permissions. Use a dedicated folder with mode 700. On Windows choose a local folder protected by your account's access controls. Do not use shared or cloud-synced storage. Each user should use a separate OS account or protected private folder.
+Use **Settings → Data & privacy → Privacy and local storage → Show private storage location** to check your active location. Paths inside the source tree or a detected Git checkout are refused even if ignored. On macOS and Linux the folder must be owned by you with no group or other permissions. Use a dedicated folder with mode 700. On Windows choose a local folder protected by your account's access controls. Do not use shared or cloud-synced storage. Each user should use a separate OS account or protected private folder.
 
 The bank holds complete questions, revisions, practice sessions, attempts and scheduling history. A second database holds historical reviews and receipts. Backups live beside the bank. Explicit JSON, Markdown and audit exports go to the private `exports` subdirectory using generated names. Original documents and archives remain where you selected them. Keep those originals, screenshots, attachments and any separately saved reports outside the checkout too.
 
@@ -81,7 +87,7 @@ The bank holds complete questions, revisions, practice sessions, attempts and sc
 
 ## Performance analytics
 
-Choose **Analytics** in the sidebar. Set the inclusive UTC dates and choose a grading source. Expand **Filter practice and questions** to narrow by topic, subtopic, skill, technique, type, track, reviewed company, difficulty, mode, exposure or assistance. Selected values within a field are alternatives. Different fields must all match. Select a single grading source at a time. Objective only shows automated final-answer checks. The Self-assessed view includes manual overrides and older manual grades. The selector initially follows the most recent observation. An automated match measures agreement with the saved key, which may itself be wrong.
+Choose **Progress → Analytics**. Set the inclusive UTC dates and choose a grading source. Expand **Filter practice and questions** to narrow by topic, subtopic, skill, technique, type, track, reviewed company, difficulty, mode, exposure or assistance. Selected values within a field are alternatives. Different fields must all match. Select a single grading source at a time. Objective only shows automated final-answer checks. The Self-assessed view includes manual overrides and older manual grades. The selector initially follows the most recent observation. An automated match measures agreement with the saved key, which may itself be wrong.
 
 - **Performance** shows completed attempts, distinct questions, recorded practice time and median successful solve time. The table separates first exposure, repeat, transfer, independent and assisted results. Each row uses the latest eligible score per question. Groups below five show counts only. Calibration uses the 1–5 rating locked before the first hint, submission or reveal. Legacy and optional post-review confidence remain separate.
 - **Weaknesses** requires five scored questions and at least two misses in an area. Inspect the evidence and related questions before drawing conclusions. For a specific upcoming interview, enter part of the target saved on relevant questions. High, Medium and Low preparation priorities influence ranking. Other values use neutral weight.
@@ -93,7 +99,7 @@ The [measurement definitions](docs/data-model.md) cover exclusions, missing valu
 
 ## Historical ChatGPT recovery
 
-Launch from the repository root with the supplied loopback configuration. Keep original exports outside this checkout. Use **Historical recovery** in the sidebar. This path never imports a whole conversation automatically.
+Launch from the repository root with the supplied loopback configuration. Keep original exports outside this checkout. Use **Question Bank → Import → Historical recovery**. This path never imports a whole conversation automatically.
 
 1. Select a local JSON, ZIP, tar or tar.gz file. Click **Scan locally**. The browser sends the input only to your local Streamlit process. No account, external model, URL fetch or code execution is involved. The original file is read-only.
 2. Search titles and message text. The study filter is a heuristic. Clear it to see all readable records. Select up to 100 records at a time. Check selected content before saving. Optional difficulty flags record explicit user statements separately from practice performance.
@@ -115,7 +121,7 @@ The private file historical-reviews.sqlite3 sits beside the bank, outside Git. I
 
 ## Interview preparation
 
-Open **Mock interviews & preparation** in the sidebar. Start with one real experience, identify your individual contribution and decide which claims you can support. No personal examples or scripted answers are supplied.
+Open **Practice → Mock interviews & preparation**. Start with one real experience, identify your individual contribution and decide which claims you can support. No personal examples or scripted answers are supplied.
 
 1. **Story bank** — Enter a title and description, link any number of questions and tag competencies. Expand the details to record context, objectives, decisions, difficulties, outcomes, lessons, skills, tracks, evidence and notes. STAR and CAR are optional prompts. Type your own framework and outline if preferred. Select an existing experience to revise it or inspect version history.
 2. **Prepared answers** — Select a question or use **Question Bank → Prepare answer**. Name a variant, choose the interview type and add talking points, a full response or both. Linked stories are suggested for new variants. Adapt the audience, target company, career track and desired length. For research, choose the depth and enter one follow-up question per line. Keep private notes on method choice, validation, uncertainty, limitations and reproducibility under anticipated challenges. **Save answer** revises the selected variant. **Save as new variant** creates a separate version. A target company is never treated as evidence of an interview.
@@ -127,7 +133,7 @@ Keep private material in Story bank and Prepared answers. Full local SQLite back
 
 ## Adaptive study
 
-Open **Study** in the sidebar. All five views run locally. An empty library is fine.
+Open **Progress → Study**. All five views run locally. An empty library is fine.
 
 1. **Resource library** — Choose New resource or search and select an existing entry to edit. Add a title and type, then optionally add chapter, author, source, citation, HTTP(S) URL, notes, difficulty and question links. Type a new resource type or tag if needed. Use the same topic or skill labels as your bank. Weaknesses can also name a gap such as Calculation. Only select Verified by user after checking the reference yourself. Links are displayed as text and never fetched.
 2. **Prerequisites** — Add the foundation on the left and the dependent concept on the right. Remove incorrect links here. The app rejects cycles, including indirect loops.
@@ -161,10 +167,10 @@ For an existing installation, run `.venv/bin/python -m pip install -r requiremen
 3. For one active question use **Question Bank → Practice this question** on the latest revision. If a session is already open, **Resume practice** keeps its queue intact. Finish it or pause and end it before starting another. For a new multi-question session open **Practice**, select a mode and optionally narrow by company, track, topic, skill, technique, type or difficulty. Set the maximum to one for a single prompt. The timer is optional. Mixed rotates due, unseen and other questions and tries to vary primary topics. Due uses the FSRS clock. Missed / weak uses the most recent non-skipped result, including partial or uncertain results, unsuccessful attempts, open responses marked Needs work, difficult recall and reveal-only study.
 4. Enter your answer, a brief reason and optional work. Select confidence before requesting a hint, submitting or revealing the solution. The first of those actions locks your rating and records the time. **Next hint** reveals one line. The three writing fields autosave as you type to the private session database. Look for **Draft saved locally** with its UTC timestamp. **Save draft** is also available manually. **Pause** saves and stops elapsed time. Choose **Resume** to continue or end a paused session early. Refresh or restart returns to the last saved step. Keystrokes still in transit can be lost if the connection or application closes abruptly. Use one tab per session. If a conflict appears, copy your edits before reloading. Time away counts unless paused.
 5. **Submit answer** locks your response. Use **Reveal ideal solution** or **Compare with reference** to display the saved material. **Unable to solve** goes straight to comparison without requiring text. **Skip** moves on. **Reveal without attempt** records an assisted exposure without a correctness grade or scheduling change.
-6. Accept automatic results with **Record review** after choosing FSRS recall. For manual workflows use **Record self-assessment**. Optionally record post-review confidence, errors, help and variation exercises. Technical reviews accept private personal notes, available under **Past sessions → Review completed session → Personal notes**. Only the recall choice drives scheduling. Skips and reveals without an attempt never schedule a card. An unable attempt still requires self-assessment.
+6. For a checked answer, choose **FSRS recall** and **Finish review**. Revealing the solution is optional. Manual reviews start with comparison. Expand **Optional review details** for reasoning, confidence, errors, help, variation exercises or a grading override with a reason. From a revealed reference choose **Edit in Question Bank** to edit the latest revision. Saving returns to the pinned review. Use **Session options** to end a queue early. Technical reviews accept private personal notes, available under **Past sessions → Review completed session → Personal notes**. Only the recall choice drives scheduling. Skips and reveals without an attempt never schedule a card. An unable attempt still requires self-assessment.
 7. Review the summary after the session. Counts distinguish first exposure, repeated recall and manually marked transfer. Skips leave eligibility for unseen practice unchanged. Reveal-only study counts as exposure without a correctness score. Upcoming dates are the current bank schedule in UTC, including overdue cards.
 
-The first launch backs up an existing v1–v5 database before upgrading it to v6. Use **Data & settings → Create backup** for complete local recovery, including private drafts, attempts, ratings, FSRS history, resources, plans, prerequisites, study activities, story and prepared answer revisions, mock sessions and feedback. Bank JSON and Markdown exclude practice and study records. Restoring an older snapshot replaces all newer records, including practice history, after creating a safety copy.
+The first launch backs up an existing v1–v5 database before upgrading it to v6. Use **Settings → Data & privacy → Create backup** for complete local recovery, including private drafts, attempts, ratings, FSRS history, resources, plans, prerequisites, study activities, story and prepared answer revisions, mock sessions and feedback. Bank JSON and Markdown exclude practice and study records. Restoring an older snapshot replaces all newer records, including practice history, after creating a safety copy.
 
 ## Capture and browse
 
@@ -187,7 +193,7 @@ Plain Enter in multiline fields inserts a newline. Browser or OS bindings may ta
 
 ## Bulk import
 
-Open **Bulk import** in the sidebar. Upload UTF-8 Markdown, plain text or JSON files, paste notes, or combine both. For pasted JSON select **Pasted text is JSON**. Choose **Extract for review**. There is no database write during extraction.
+Open **Question Bank → Import → Bulk import**. Upload UTF-8 Markdown, plain text or JSON files, paste notes, or combine both. For pasted JSON select **Pasted text is JSON**. Choose **Extract for review**. There is no database write during extraction.
 
 For multiline problems, put a line containing only three dashes between entries. Otherwise the parser uses the shallowest Markdown heading level, then numbered, bulleted or Q-prefixed prompts, then blank lines. Adjacent lines each ending in a question mark also work. Separators inside fenced code are ignored. Check the preview for document titles, nested lists and unusual formatting.
 
@@ -229,13 +235,13 @@ Optional string fields are answer_format, absolute_tolerance, relative_tolerance
 
 ## Taxonomy
 
-Use **Taxonomy** to create, rename, merge, archive or restore categories and add aliases for topics, subtopics, skills, techniques, career tracks and question types. Name matching is case-insensitive within each dimension. Old names remain aliases after rename or merge. Affected questions receive new revisions. Archiving hides a category from new assignments while preserving filters and existing associations. Manual capture still accepts new values directly.
+Use **Settings → Taxonomy** to create, rename, merge, archive or restore categories and add aliases for topics, subtopics, skills, techniques, career tracks and question types. Name matching is case-insensitive within each dimension. Old names remain aliases after rename or merge. Affected questions receive new revisions. Archiving hides a category from new assignments while preserving filters and existing associations. Manual capture still accepts new values directly.
 
 ## Data and recovery
 
 SQLite is authoritative. The default private directory is ~/Library/Application Support/Interview Prep on macOS. Override INTERVIEW_PREP_HOME to select a dedicated local directory before launch. Keep it outside Git. Local files and exports are plaintext. Protect the device and store a separate copy of backups on protected storage. There is no login or automatic backup rotation.
 
-- **Data & settings → Save JSON** writes all questions and revisions including sources and private answer notes. This separate transfer path preserves identifiers and full history. Merge a trusted v1 through v4 snapshot into an empty or existing bank. Matching revisions are skipped. V2 includes the taxonomy. V3 supports assessment occurrences and expected answers. V4 preserves optional numeric tolerances. Conflicting taxonomy definitions abort the merge. Invalid history, conflicting revisions or duplicate prompts cancel the entire merge.
+- **Settings → Data & privacy → Save JSON** writes all questions and revisions including sources and private answer notes. This separate transfer path preserves identifiers and full history. Merge a trusted v1 through v4 snapshot into an empty or existing bank. Matching revisions are skipped. V2 includes the taxonomy. V3 supports assessment occurrences and expected answers. V4 preserves optional numeric tolerances. Conflicting taxonomy definitions abort the merge. Invalid history, conflicting revisions or duplicate prompts cancel the entire merge.
 - **Markdown** exports the latest versions, including archives, for reading. Treat Markdown as private and open it in a viewer that blocks external resources. Editing this file does not update SQLite.
 - **Create backup** saves a consistent snapshot beside the live database. Close other editing tabs before restoring. Select a snapshot, confirm replacement, and choose **Restore**. The previous bank is backed up first. To use an off-device backup, put a trusted snapshot-*.sqlite3 file in the private directory. If the live database cannot open, start with a fresh directory via INTERVIEW_PREP_HOME and restore there. Preserve the original files.
 

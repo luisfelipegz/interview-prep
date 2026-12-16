@@ -219,7 +219,7 @@ class Practice:
                 check(not item["running"] and not item["submitted"], "Cannot resume.")
                 item["running"] = stamp
             elif action == "Rate":
-                check(item["revealed"], "Reveal the reference first.")
+                check(item["revealed"] or (item.get("evaluation") or {}).get("verdict"), "Reveal the reference first.")
                 self._finish(s, time, **fields)
             elif item["submitted"]:
                 check(action == "Compare" and not item["revealed"], "Response already submitted.")

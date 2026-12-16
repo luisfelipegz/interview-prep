@@ -14,6 +14,7 @@ from bank.practice import Practice
 from bank.store import Bank, current
 from bank.study import compare, generate, recommend
 from bank.study_store import Study
+from tests import visit
 from tests.test_bank import example
 
 CASES = [
@@ -302,7 +303,7 @@ class Integrated(TestCase):
         )
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
-            app.radio[0].set_value("Study").run()
+            visit(app, "Study")
             self.assertFalse(app.error)
             self.assertIn(probe, [t.value for t in app.text])
             self.assertFalse(any("![" in e.label for e in app.expander))

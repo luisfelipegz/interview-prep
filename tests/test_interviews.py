@@ -15,6 +15,7 @@ from bank.interviews import Preparation, coverage
 from bank.practice import Practice
 from bank.store import Bank
 from bank.study import recommend
+from tests import visit
 from tests.test_bank import example
 
 
@@ -282,6 +283,7 @@ class Interviews(TestCase):
     def test_library_mock_keeps_research_separate(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
+            visit(app, "Library")
             app.text_input[0].input("synthetic model check").run()
             next(b for b in app.button if b.label == "Mock this question").click().run()
             self.assertEqual(self.practice.session()["item"]["question"], self.q)
@@ -292,7 +294,7 @@ class Interviews(TestCase):
     def test_streamlit_story_and_mock(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
-            app.radio[0].set_value("Interviews").run()
+            visit(app, "Interviews")
 
             def press(label: str) -> None:
                 next(b for b in app.button if b.label == label).click().run()

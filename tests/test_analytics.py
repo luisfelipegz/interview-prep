@@ -26,6 +26,7 @@ from bank.analytics import (
 )
 from bank.practice import Practice
 from bank.store import Bank, current
+from tests import visit
 from tests.test_bank import example
 
 BASE = datetime(2023, 1, 1, tzinfo=timezone.utc)
@@ -308,7 +309,7 @@ class Analytics(unittest.TestCase):
             self.add(self.question(), 0, grade="Incorrect" if i < 2 else "Correct")
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
-            app.radio[0].set_value("Analytics").run()
+            visit(app, "Analytics")
             self.assertFalse(app.exception)
             self.assertEqual(app.metric[0].value, "6")
             next(m for m in app.multiselect if m.label == "Subject / topic").select(
@@ -352,11 +353,11 @@ class Analytics(unittest.TestCase):
             next(s for s in app.selectbox if s.label == "FSRS recall").select("Good")
             next(s for s in app.selectbox if s.label == "Rubric · Structure").select(4)
             next(
-                b for b in app.button if b.label == "Record self-assessment"
+                b for b in app.button if b.label == "Finish review"
             ).click().run()
             self.assertFalse(app.exception)
             self.assertFalse(app.error)
-            app.radio[0].set_value("Analytics").run()
+            visit(app, "Analytics")
             self.assertFalse(app.exception)
             self.assertEqual(self.rows()[0].rubric, {"Structure": 4})
             self.assertEqual(metrics(self.rows())["First"], (0, 0))
@@ -364,7 +365,7 @@ class Analytics(unittest.TestCase):
     def test_sparse_dashboard_and_no_practice(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
-            app.radio[0].set_value("Analytics").run()
+            visit(app, "Analytics")
             self.assertFalse(app.exception)
             self.assertEqual(app.metric[0].value, "0")
             self.add(self.question(), grade="Incorrect")

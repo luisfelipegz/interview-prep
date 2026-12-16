@@ -14,6 +14,7 @@ from bank.practice import Practice
 from bank.store import Bank
 from bank.study import compare, recommend, schedule, generate
 from bank.study_store import Study
+from tests import visit
 from tests.test_bank import example
 
 NOW = datetime(2026, 5, 5, tzinfo=timezone.utc)
@@ -330,7 +331,7 @@ class StudyTests(unittest.TestCase):
     def test_workspace(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.root)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
-            app.radio[0].set_value("Study").run()
+            visit(app, "Study")
 
             def click(label: str) -> None:
                 next(b for b in app.button if b.label == label).click().run()

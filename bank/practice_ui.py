@@ -83,13 +83,11 @@ LATEST = "Start new session with latest revision"
 
 def navigation(latest: bool, *, form: bool = False, completed: bool = False) -> str | None:
     """Inside a review form every exit submits the currently entered fields."""
-    if not completed:
-        st.caption("Leaving saves this response and ends the queue. Only a selected recall rating updates FSRS.")
-    choice = None
-    with st.container(horizontal=True):
-        button = st.form_submit_button if form else st.button
-        if latest and button(LATEST, type="primary"):
-            choice = "Latest"
+    button = st.form_submit_button if form else st.button
+    choice = "Latest" if latest and button(LATEST, type="primary") else None
+    with st.container(horizontal=True) if completed else st.expander("Session options"):
+        if not completed:
+            st.caption("Leaving saves this response and ends the queue. Only a selected recall rating updates FSRS.")
         for label in ("Finish session", "Start new session", "Return to Practice setup"):
             if button(label):
                 choice = "Finish"
@@ -267,34 +265,39 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         else:
             st.success("Response saved and locked.")
         action = "Reveal ideal solution" if result and q.get("solution", "").strip() else "Compare with reference"
-        if st.button(action, key="compare"+key):
-            send("Compare")
-        if choice := navigation(latest):
-            send(choice)
-        return
+        if not verdict:
+            if st.button(action, key="compare"+key):
+                send("Compare")
+            if choice := navigation(latest):
+                send(choice)
+            return
 
-    left, right = st.columns(2)
-    with left:
-        st.subheader("Your response")
-        for field in ("answer", "why", "work"):
-            if item[field]:
-                if objective:
-                    st.caption({"answer": "Final answer", "why": "My reasoning", "work": "Scratch work"}[field])
-                render(item[field])
-        st.caption(f"Pre-help confidence {item.get('pre_confidence') or 'unavailable'} · "
-                   f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
-    with right:
-        st.subheader("Reference")
-        st.caption(f"Question revision {item['revision']}")
-        reference(q, render)
-        if result and result["method"] == "numeric":
-            st.caption(f"Absolute tolerance {result['absolute']} · Relative tolerance {result['relative']}")
-        if mock and (prepared := service.prepared(item)):
-            st.text("Prepared variant · " + prepared["title"])
-            for field in ("points", "response", "challenges"):
-                if prepared.get(field):
-                    st.caption(field.title())
-                    render(prepared[field])
+    else:
+        left, right = st.columns(2)
+        with left:
+            st.subheader("Your response")
+            for field in ("answer", "why", "work"):
+                if item[field]:
+                    if objective:
+                        st.caption({"answer": "Final answer", "why": "My reasoning", "work": "Scratch work"}[field])
+                    render(item[field])
+            st.caption(f"Pre-help confidence {item.get('pre_confidence') or 'unavailable'} · "
+                       f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
+        with right:
+            st.subheader("Reference")
+            st.caption(f"Question revision {item['revision']}")
+            reference(q, render)
+            if result and result["method"] == "numeric":
+                st.caption(f"Absolute tolerance {result['absolute']} · Relative tolerance {result['relative']}")
+            if mock and (prepared := service.prepared(item)):
+                st.text("Prepared variant · " + prepared["title"])
+                for field in ("points", "response", "challenges"):
+                    if prepared.get(field):
+                        st.caption(field.title())
+                        render(prepared[field])
+            if st.button("Edit in Question Bank", key="edit_reference"+key):
+                st.session_state.edit_question = item["question"]
+                st.rerun()
     if item["kind"] == "Reveal":
         st.info("Assisted exposure. No grade or schedule change for a reveal without an attempt.")
         if st.button("Continue", key="continue"+key):
@@ -311,31 +314,36 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         if open_response:
             grade = st.selectbox("Overall rubric fit (optional)", RUBRIC_FIT, index=None)
         elif verdict:
-            with st.expander("Override automatic result"):
-                grade = st.selectbox("Replacement grade", [g for g in GRADES if g != verdict],
-                                     index=None, placeholder="Keep automatic result")
-                reason = st.text_input("Reason required for override")
+            grade = None
+            if not item["revealed"] and st.form_submit_button(action):
+                send("Compare")
         else:
             grade = st.selectbox("Self-rated correctness", GRADES, index=None,
                                  placeholder="Leave unscored" if result else "Choose a grade")
-        if result and result["method"] != "choices":
-            reasoning = st.selectbox("Reasoning quality (optional, self-assessed)", REASONING, index=None)
-        confidence = st.selectbox("Post-review confidence (optional, 1 low to 5 high)", range(1, 6), index=None)
-        errors = st.multiselect("Errors", ERRORS)
-        assisted = st.checkbox("I used outside help or other hints")
-        transfer = False if mock else st.checkbox("This was a transfer or variation exercise")
         rating = None if mock else st.selectbox("FSRS recall", RATINGS, index=None,
                               help="Again = forgot, Hard = effortful, Good = recalled, Easy = effortless.")
-        feedback = st.text_area("Written feedback (optional)") if open_response else ""
-        notes = st.text_area("Personal notes (optional)") if not open_response else ""
-        scores = {}
-        if open_response:
-            st.caption("Optional self-ratings · 1 needs work, 5 strong. Leave unobserved dimensions blank.")
-            for dimension in RUBRIC_DIMENSIONS:
-                score = st.selectbox("Rubric · " + dimension, range(1, 6), index=None)
-                if score is not None:
-                    scores[dimension] = score
-        record = st.form_submit_button("Record review" if result else "Record self-assessment", type="primary")
+        with st.expander("Optional review details"):
+            if verdict:
+                st.caption("Override automatic result")
+                grade = st.selectbox("Replacement grade", [g for g in GRADES if g != verdict],
+                                     index=None, placeholder="Keep automatic result")
+                reason = st.text_input("Reason required for override")
+            if result and result["method"] != "choices":
+                reasoning = st.selectbox("Reasoning quality (optional, self-assessed)", REASONING, index=None)
+            confidence = st.selectbox("Post-review confidence (optional, 1 low to 5 high)", range(1, 6), index=None)
+            errors = st.multiselect("Errors", ERRORS)
+            assisted = st.checkbox("I used outside help or other hints")
+            transfer = False if mock else st.checkbox("This was a transfer or variation exercise")
+            feedback = st.text_area("Written feedback (optional)") if open_response else ""
+            notes = st.text_area("Personal notes (optional)") if not open_response else ""
+            scores = {}
+            if open_response:
+                st.caption("Optional self-ratings · 1 needs work, 5 strong. Leave unobserved dimensions blank.")
+                for dimension in RUBRIC_DIMENSIONS:
+                    score = st.selectbox("Rubric · " + dimension, range(1, 6), index=None)
+                    if score is not None:
+                        scores[dimension] = score
+        record = st.form_submit_button("Finish review", type="primary")
         choice = navigation(latest, form=True)
         if record or choice:
             if verdict and bool(grade) != bool(reason.strip()):

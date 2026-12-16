@@ -14,6 +14,7 @@ from bank.ingest import extract
 from bank.model import status
 from bank.practice import Practice, hints, select
 from bank.store import Bank, current
+from tests import visit
 from tests.test_bank import example
 
 
@@ -195,12 +196,13 @@ class PracticeTests(unittest.TestCase):
             self.p.start("Mixed", {}, 1, question=self.key, revision=2)
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
+            visit(app, "Library")
             next(b for b in app.button if b.label == "Practice this question").click().run()
             self.assertFalse(app.error)
             before = self.p.session()
             self.assertEqual(before["item"]["question"], self.key)
             self.assertEqual(len(before["queue"]), 1)
-            app.radio[0].set_value("Library").run()
+            visit(app, "Library")
             self.assertNotIn("Secret answer", " ".join(m.value for m in app.markdown))
             self.assertNotIn("Practice this question", [b.label for b in app.button])
             next(b for b in app.button if b.label == "Resume practice").click().run()
@@ -238,9 +240,9 @@ class PracticeTests(unittest.TestCase):
                 self.assertIn(value, displayed())
             self.assertIn("UNVERIFIED", app.warning[0].value)
             app.selectbox[0].select("Partial")
-            app.selectbox[1].select(3)
-            app.selectbox[2].select("Hard")
-            click("Record self-assessment")
+            next(s for s in app.selectbox if s.label.startswith("Post-review")).select(3)
+            next(s for s in app.selectbox if s.label == "FSRS recall").select("Hard")
+            click("Finish review")
             self.assertEqual(self.p.attempts()[0]["grade"], "Partial")
 
     def test_failed_migration_rolls_back(self) -> None:
@@ -256,12 +258,13 @@ class PracticeTests(unittest.TestCase):
     def test_manual_verification_and_invalidation(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
-            app.button[0].click().run()
+            visit(app, "Library")
+            next(b for b in app.button if b.label == "Edit question").click().run()
             next(b for b in app.selectbox if b.label == "Manual verification").select("verified")
             next(b for b in app.button if b.label == "Save question").click().run()
             self.assertFalse(app.exception)
             self.assertEqual(status(self.bank.rows()[-1]["data"]), "verified")
-            app.button[0].click().run()
+            next(b for b in app.button if b.label == "Edit question").click().run()
             next(b for b in app.text_area if b.label == "Reference answer").input("Changed answer")
             next(b for b in app.button if b.label == "Save question").click().run()
             self.assertFalse(app.exception)
