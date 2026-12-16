@@ -1,7 +1,7 @@
 """Local question bank. Run from the repository root."""
 import json
 import sqlite3
-from typing import Callable
+from typing import Any, Callable
 from uuid import uuid4
 
 import streamlit as st
@@ -12,10 +12,11 @@ from bank.store import Bank, current, parse
 from bank.storage import data_home, save_export
 from bank.model import ValidationError
 from bank.ingest import extract, plan, review_matches, suggestions
-from bank.taxonomy import FIELDS, Vocabulary, values
+from bank.taxonomy import FIELDS, Vocabulary
 from bank.model import validate, status, VERIFICATION
 from bank.interview_ui import interviews, launch
 from bank.study_ui import study_page
+from bank.drafts import EntryDraft
 from bank.practice import Practice
 from bank.analytics_ui import dashboard
 from bank.history_ui import historical
@@ -73,154 +74,264 @@ def show(row: dict) -> None:
         st.text("\n".join(filter(None, [s["reference"], s["url"]])))
 
 
+def emphasis(kind: str, answer: str | None) -> str:
+    """Choose presentation only. The revision and practice grading rules stay independent."""
+    name = kind.casefold()
+    if answer == "Code":
+        return "code"
+    if answer in ("Research discussion", "Presentation"):
+        return "research"
+    if answer == "Behavioral response":
+        return "personal"
+    if answer == "Open response":
+        return "research" if name in ("research", "technical experience", "research methodology",
+                                      "experimental design") else "personal"
+    if answer:
+        return "math" if answer == "Derivation" else "standard"
+    if name in ("behavioral", "behavioural", "hr", "human resources", "hr interview", "behavioral interview"):
+        return "personal"
+    if name in ("research", "technical experience", "research methodology", "experimental design"):
+        return "research"
+    if name == "coding":
+        return "code"
+    if name in ("mathematics", "quantitative", "probability", "statistics", "physics"):
+        return "math"
+    return "standard"
+
+
 def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None = None,
          after_edit: Callable | None = None) -> None:
     vocab = bank.vocabulary(rows)
     q = item["data"] if item else previous["data"] if previous else blank()
-    if not previous and not item and "Conceptual" not in vocab.names("type"):
-        q["type"] = next(iter(vocab.names("type")), "")
-    def choices_for(k: str) -> list[str]:
-        names = vocab.names(k) if k in FIELDS else options(rows, k)
-        selected = values(q, k) if k in FIELDS else [q[k]] if isinstance(q[k], str) else q[k]
-        return list(dict.fromkeys(names + [v for v in selected if v]))
-    # Keep defaults stable while editing, even if another tab saves changes.
-    prefix = item["id"] if item else previous["id"] if previous else "new"
-    quick = previous is None and item is None
-    if quick:
-        prefix = st.session_state.setdefault("capture_id", str(uuid4()))
-        st.subheader("Quick capture")
-        st.caption("Add any question here, including online assessments and interviews. A prompt saves a draft. Choose Active and an origin for practice.")
+    quick = not previous and not item
+    if quick and "Conceptual" not in vocab.names("type"):
+        q["type"] = next(iter(vocab.names("type")), "Conceptual")
+
+    # Only manual entry uses the recovery file. Import review owns its own lifecycle.
+    slot = f'{previous["id"]}-{previous["revision"]}' if previous else "capture"
+    draft = None if item else EntryDraft(bank, slot)
+    state = st.session_state
+    token = "entry-" + slot
+    if draft and token not in state:
+        state[token] = dict(prefix=str(uuid4()), expected=draft.raw, values=draft.values)
+    cache = state[token] if draft else state.setdefault("review-"+item["id"], dict(prefix=item["id"], values={}))
+    prefix = cache["prefix"] + "-"
+    saved = cache["values"]
+    defaults = {}
+
+    def initial(field: str, value: Any) -> Any:
+        defaults[field] = value
+        return saved.get(field, value)
+
+    def choices_for(field: str) -> list[str]:
+        names = vocab.names(field) if field in FIELDS else options(rows, field)
+        return list(dict.fromkeys(names + facet(q, field)))
+
+    def select(box: Any, field: str, title: str, choices: list | tuple, default: str | None, custom: bool = False) -> str | None:
+        value = initial(field, default)
+        names = list(choices)
+        if value and value not in names:
+            names.append(value)
+        return box.selectbox(title, names, index=names.index(value) if value else None,
+                             key=prefix + field, accept_new_options=custom,
+                             placeholder="Unspecified" if field != "type" else "Choose or enter a type")
+
+    def multi(box: Any, field: str, title: str, choices: list, default: list) -> list:
+        selected = initial(field, default)
+        return box.multiselect(title, list(dict.fromkeys(choices + selected)), selected,
+                               accept_new_options=True, key=prefix + field)
+
+    def text(box: Any, field: str, title: str, default: str, placeholder: str = "") -> str:
+        return box.text_input(title, initial(field, default), key=prefix + field, placeholder=placeholder)
+
+    def section(title: str, fields: tuple) -> Any:
+        populated = any(saved.get(k, q.get(k)) for k in fields)
+        return st.expander(title + (" · filled" if populated else ""), key=prefix+title)
+
+    st.subheader("Quick capture" if quick else "Edit question")
+    st.caption("Only the prompt is required for a draft. Choose Active and add a source for practice.")
+    data = dict(q, sources=[])
+    def reset_confirmation() -> None:
+        # Confirmation applies only to the exact answer the user reviewed.
+        state[prefix+"decision"] = "Automatic default"
+
+    data["prompt"] = st.text_area("Question", initial("prompt", q["prompt"]), height=125,
+                                  key=prefix+"prompt", on_change=reset_confirmation,
+                                  placeholder="Paste a question, Markdown, $math$ or fenced code.")
+    actions = st.container(horizontal=True)
+    feedback = st.empty()
+    a, b, c = st.columns([2, 1, 1])
+    title = text(a, "title", "Title (optional)", q["title"], "Defaults to the first line")
+    data["title"] = title.strip() or data["prompt"].strip().split("\n")[0][:90]
+    data["type"] = select(b, "type", "Question type", choices_for("type"), q["type"], True) or q["type"]
+    answer = select(c, "answer_format", "Expected answer format", ANSWER_FORMATS, q.get("answer_format"))
+    if answer:
+        data["answer_format"] = answer
     else:
-        st.caption("Type new labels directly in the selectors. Active questions need a source.")
-    with st.form("form-" + prefix, enter_to_submit=False):
-        data = dict(q, sources=[])
-        data["prompt"] = st.text_area("Question", q["prompt"], height=145,
-                                      placeholder="Write a prompt using Markdown, $math$ or fenced code.")
-        if quick:
-            status_col, origin_col, company_col = st.columns(3)
-            format_slot = st.empty()
-            evidence = st.empty()
-            feedback = st.empty()
-            actions = st.container(horizontal=True)
-            metadata = st.expander("Title and categories")
-        else:
-            metadata = st.container()
-        title = metadata.text_input("Title (optional)", q["title"])
-        data["title"] = title.strip() or data["prompt"].strip().split("\n")[0][:90]
-        cols = metadata.columns(3)
-        for i, k in enumerate(("type", "difficulty", "status", "topics", "skills", "tracks")):
-            choices = choices_for(k)
-            if k in FACETS:
-                data[k] = cols[i % 3].multiselect(label(k), choices, q[k], accept_new_options=True)
-            else:
-                column = status_col if quick and k == "status" else cols[i % 3]
-                data[k] = column.selectbox(label(k), choices,
-                          index=choices.index(q[k]) if q[k] else None,
-                          accept_new_options=k != "status") or ""
-        answer = metadata.selectbox("Expected answer format", ANSWER_FORMATS,
-            index=ANSWER_FORMATS.index(q["answer_format"]) if q.get("answer_format") else None,
-            placeholder="Unspecified", help="Discussions, presentations and open or behavioral responses use a rubric. When blank, HR, behavioral and rubric-bearing questions use rubric grading.")
-        if answer:
-            data["answer_format"] = answer
-        else:
-            data.pop("answer_format", None)
-        with st.expander("More categories and interview details"):
-            for k in ("subtopics", "techniques", "stories"):
-                data[k] = st.multiselect(label(k), choices_for(k), q[k], accept_new_options=True)
-            data["priority"] = st.text_input("Preparation priority", q["priority"])
-            data["target"] = st.text_input(label("target"), q["target"])
-        with st.expander("Hints, solutions and behavioral notes"):
-            st.caption("Write one non-spoiler hint per line. For HR or behavioral questions use a sample and rubric.")
-            data["canonical"] = st.text_area("Short answer", q.get("canonical", ""))
-            data["rubric"] = st.text_area("Evaluation rubric", q.get("rubric", ""))
-            data["citations"] = st.text_area("Solution citations", q.get("citations", ""))
-            for k in ("hints", "solution", "alternatives", "mistakes", "answer_notes"):
-                data[k] = st.text_area(label(k), q[k])
-        count = st.session_state.get(prefix, max(1, len(q["sources"])))
-        for i in range(count):
-            s = q["sources"][i] if i < len(q["sources"]) else {}
-            first = quick and i == 0
-            with st.expander("Source details and verification" if first else f"Source {i+1} · optional"):
-                left, right = st.columns(2)
-                origin = (origin_col if first else left).selectbox("Origin", ORIGINS, index=ORIGINS.index(s["origin"])
-                                        if s else None, key=f"{prefix}-{i}-origin")
-                formats = choices_for("assessment_format")
-                current_format = s.get("assessment_format")
-                context = {}
-                format_col = st if not first else format_slot
-                context["assessment_format"] = format_col.selectbox("Assessment format", formats,
-                    index=formats.index(current_format) if current_format else None,
-                    placeholder="Unknown / not applicable", accept_new_options=True,
-                    key=f"{prefix}-{i}-format", help="One source per occurrence. Leave blank for independent practice.")
-                context["role"] = left.text_input("Role", s.get("role", ""), key=f"{prefix}-{i}-role")
-                context["date"] = right.text_input("Assessment date", s.get("date", ""),
-                    placeholder="YYYY-MM-DD", key=f"{prefix}-{i}-date")
-                context = {k: v.strip() for k, v in context.items() if v and v.strip()}
-                confidence = right.selectbox("Evidence confidence", CONFIDENCE,
-                    index=CONFIDENCE.index(s.get("confidence", "Unknown")), key=f"{prefix}-{i}-conf")
-                reference = (evidence if first else st).text_input("Reference, book locator or interview evidence",
-                                           s.get("reference", ""), key=f"{prefix}-{i}-ref")
-                url = st.text_input("Source URL", s.get("url", ""), key=f"{prefix}-{i}-url")
-                names = (company_col if first else st).multiselect("Companies supported by this evidence",
-                    list(dict.fromkeys(options(rows, "companies") + s.get("companies", []))),
-                    s.get("companies", []), accept_new_options=True, key=f"{prefix}-{i}-names")
-                reviewed = st.checkbox("Evidence reviewed", s.get("reviewed", False),
-                                       key=f"{prefix}-{i}-checked")
-                if s and st.checkbox("Remove this source from the next revision", key=f"{prefix}-{i}-remove"):
-                    continue
-                if origin or names or url or reference or reviewed or context:
-                    data["sources"].append(dict(origin=origin, confidence=confidence,
-                        reference=reference, url=url, companies=names, reviewed=reviewed, **context))
-        with st.expander("Verify reference · " + status(q)):
-            st.caption("Changed answers reset to unverified. Only confirm after checking the reference yourself.")
-            decision = st.selectbox("Manual verification", ["Automatic default", *VERIFICATION[1:]])
-            changed = any(q.get(k, "") != data[k] for k in
-                          ("prompt", "solution", "canonical", "rubric", "citations", "alternatives",
-                           "mistakes", "answer_notes", "hints"))
-            data["verification"] = decision if decision != "Automatic default" else (
-                "unverified" if changed else status(q))
-            if status(data) == "missing":
-                data["verification"] = "missing"
-        st.caption("Use Add another source for each new encounter. Review company evidence to enable company filtering.")
-        more = st.form_submit_button("Add another source")
-        if quick:
-            save = actions.form_submit_button("Save question", type="primary", shortcut="Mod+Enter")
-            again = actions.form_submit_button("Save & add another", shortcut="Mod+Shift+Enter")
-        else:
-            save = st.form_submit_button("Apply edits" if item else "Save question", type="primary")
-            again = False
+        data.pop("answer_format", None)
+    layout = emphasis(data["type"], answer)
+
+    def tags(box: Any, field: str, name: str = "") -> None:
+        data[field] = multi(box, field, name or label(field), choices_for(field), q[field])
+
+    left, right, status_box = st.columns([2, 2, 1])
+    tags(left, "topics", "Research area · topics" if layout == "research" else "Topics")
+    focus, name = {
+        "math": ("techniques", "Techniques"),
+        "code": ("skills", "Programming languages · skills"),
+        "personal": ("skills", "Competencies · skills"),
+        "research": ("techniques", "Methodology · techniques"),
+        "standard": ("skills", "Skills"),
+    }[layout]
+    tags(right, focus, name)
+    data["status"] = select(status_box, "status", "Status", STATUS, q["status"])
+    if layout == "personal":
+        tags(st, "stories")
+    labels = dict(canonical="Short answer", solution="Solution · Markdown / LaTeX",
+                  rubric="Evaluation rubric", answer_notes="Sample response",
+                  hints="Hints · one per line", alternatives="Alternative solutions",
+                  mistakes="Common mistakes", citations="Solution citations")
+    primary = ["canonical", "solution"]
+    if layout == "code":
+        labels.update(solution="Reference code · Markdown", canonical="Complexity and explanation")
+        primary.reverse()
+    elif layout == "personal":
+        labels["answer_notes"] = "Prepared answer · sample response"
+        primary = ["answer_notes", "rubric"]
+    elif layout == "research":
+        labels["answer_notes"] = "Response outline"
+        labels["solution"] = "Explanation · Markdown / LaTeX"
+        primary = ["answer_notes", "solution"]
+    if layout in ("personal", "research"):
+        st.caption("Use Prepare answer after saving for private variants, linked project stories and follow-up questions.")
+    if layout == "research":
+        tags(st, "stories", "Relevant projects · story keys")
+
+    def area(field: str) -> None:
+        hints = {"solution": "Use fenced code blocks with a language." if layout == "code"
+                 else "Use $…$ inline and $$…$$ on separate lines for display math."}
+        data[field] = st.text_area(labels[field], initial(field, q.get(field, "")),
+                                   key=prefix+field, height=160 if field == "solution" else 85,
+                                   placeholder=hints.get(field, ""), on_change=reset_confirmation)
+
+    for field in primary:
+        area(field)
+    preview = st.empty()
+    extra = tuple(k for k in ("subtopics", "techniques", "skills") if k != focus)
+    with section("Topics, skills and techniques", extra):
+        for field in extra:
+            tags(st, field, "Algorithms and data structures · " + label(field).lower()
+                 if layout == "code" and field == "subtopics" else "")
+    base_count = max(1, len(q["sources"]))
+    count = cache.get("count", saved.get("count", base_count))
+    for i in range(count):
+        source = q["sources"][i] if i < len(q["sources"]) else {}
+        base = f"source-{i}-"
+        filled = source or any(k.startswith(base) for k in saved)
+        heading = "Source and assessment details" if not i else f"Source {i+1} · assessment details"
+        with st.expander(heading + (" · filled" if filled else ""), key=prefix+base+"section"):
+            left, right = st.columns(2)
+            origin = select(left, base+"origin", "Origin", ORIGINS, source.get("origin"))
+            fmt = select(right, base+"assessment_format", "Assessment format",
+                         choices_for("assessment_format"), source.get("assessment_format"), True)
+            reference = text(st, base+"reference", "Reference, book locator or interview evidence", source.get("reference", ""))
+            names = multi(st, base+"companies", "Companies supported by this evidence",
+                          options(rows, "companies"), source.get("companies", []))
+            role = text(left, base+"role", "Role", source.get("role", ""))
+            date = text(right, base+"date", "Assessment date", source.get("date", ""), "YYYY-MM-DD")
+            url = text(st, base+"url", "Source URL", source.get("url", ""))
+            confidence = select(st, base+"confidence", "Evidence confidence", CONFIDENCE,
+                                source.get("confidence", "Unknown"))
+            reviewed = st.checkbox("Evidence reviewed", initial(base+"reviewed", source.get("reviewed", False)),
+                                   key=prefix+base+"reviewed")
+            if source and st.checkbox("Remove this source from the next revision",
+                                      initial(base+"remove", False), key=prefix+base+"remove"):
+                continue
+            context = {k: v.strip() for k, v in zip(CONTEXT, (fmt, role, date)) if v and v.strip()}
+            if origin or names or url or reference or reviewed or context or confidence != "Unknown":
+                data["sources"].append(dict(origin=origin, confidence=confidence, reference=reference,
+                                             url=url, companies=names, reviewed=reviewed, **context))
+    more = st.button("Add another source", key=prefix+"more")
+    details = tuple(k for k in ("hints", "alternatives", "mistakes", "citations",
+                                "canonical", "solution", "answer_notes", "rubric") if k not in primary)
+    with section("Hints and solution details", details):
+        for field in details:
+            area(field)
+        decision = select(st, "decision", "Manual verification", ["Automatic default", *VERIFICATION[1:]],
+                          "Automatic default")
+        st.caption("Reference · " + status(q) + ". Changed answers reset to unverified unless manually confirmed.")
+    advanced = ("tracks", "priority", "difficulty", "target")
+    if "stories" not in defaults:
+        advanced += ("stories",)
+    with section("Advanced metadata", advanced):
+        tags(st, "tracks")
+        if "stories" in advanced:
+            tags(st, "stories")
+        data["difficulty"] = select(st, "difficulty", "Difficulty", choices_for("difficulty"),
+                                    q["difficulty"] or None, True) or ""
+        data["priority"] = text(st, "priority", "Preparation priority", q["priority"])
+        data["target"] = text(st, "target", label("target"), q["target"])
+    changed = any(q.get(k, "") != data[k] for k in ("prompt", *labels))
+    data["verification"] = decision if decision != "Automatic default" else (
+        "unverified" if changed else status(q))
+    if status(data) == "missing":
+        data["verification"] = "missing"
+    with preview.container():
+        if st.toggle("Preview Markdown and math", key=prefix+"preview"):
+            with st.container(border=True):
+                render(data["prompt"])
+                for field in labels:
+                    if data[field]:
+                        st.caption(labels[field])
+                        render(data[field])
+
     if more:
-        st.session_state[prefix] = count + 1
+        count += 1
+    cache["count"] = count
+    if draft:
+        changes = {k: state[prefix+k] for k, default in defaults.items() if state[prefix+k] != default}
+        if count > base_count:
+            changes["count"] = count
+        cache["expected"] = draft.update(changes, cache["expected"])
+        cache["values"] = changes
+        feedback.caption("Unfinished changes saved locally. Leave a field to update recovery."
+                         if changes else "Leave a field to save unfinished changes locally.")
+    if more:
         st.rerun()
-    if save or again:
-        if quick and not data["prompt"].strip():
-            feedback.error("Paste or type a question before saving.")
-            return
-        if quick and any(not source["origin"] for source in data["sources"]):
-            feedback.error("Choose an origin for each source. Company claims also need a reference.")
-            return
+    save = actions.button("Apply edits" if item else "Save question", type="primary", shortcut="Mod+Enter")
+    again = quick and actions.button("Save & add another", shortcut="Mod+Shift+Enter")
+    if draft and actions.button("Discard unsaved changes", disabled=not cache["expected"]):
+        draft.update({}, cache["expected"])
+        state.pop(token)
+        st.rerun()
+    if not (save or again):
+        return
+    if not data["prompt"].strip():
+        feedback.error("Paste or type a question before saving.")
+        return
+    if any(not source["origin"] for source in data["sources"]):
+        feedback.error("Choose an origin for each source. Company claims also need a reference.")
+        return
+    try:
         if item:
             validate(data)
             item["data"] = vocab.resolve(data)
             if after_edit:
                 after_edit()
                 return
-            del st.session_state["edit_item"]
+            del state.edit_item
             st.rerun()
-        try:
-            key = bank.save(data, previous)
-        except ValidationError as exc:
-            if not quick:
-                raise
-            feedback.error(str(exc))
-            return
-        if again:
-            st.session_state.pop(prefix, None)
-            st.session_state.capture_id = str(uuid4())
-            st.session_state.message = "Saved · enter the next question."
-            st.rerun()
-        st.session_state["saved_question"] = key
-        reset(f"Saved · {key[:8]}")
+        key = bank.save(data, previous)
+    except ValidationError as exc:
+        feedback.error(str(exc))
+        return
+    draft.update({}, cache["expected"])
+    state.pop(token)
+    if again:
+        state.message = "Saved · enter the next question."
+        st.rerun()
+    state.saved_question = key
+    reset(f"Saved · {key[:8]}")
 
 
 def reset(message: str, finish_batch: bool = False) -> None:
@@ -474,8 +585,8 @@ def main(bank: Bank) -> None:
     elif page == "Add question":
         edit(bank, rows, None)
     elif "editing" in st.session_state:
-        if st.button("Cancel edit"):
-            reset("Edit cancelled.")
+        if st.button("Close editor · keep draft"):
+            reset("Editor closed. Reopen this revision to resume unfinished changes.")
         edit(bank, st.session_state["baseline"], st.session_state["editing"])
     else:
         st.subheader("Question Bank")
