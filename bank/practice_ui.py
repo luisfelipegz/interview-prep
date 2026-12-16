@@ -16,11 +16,13 @@ FILTERS = dict(assessment_format="Assessment format", origin="Source origin",
 
 def reference(q: dict, render: Callable) -> None:
     state = status(q)
-    if state in ("missing", "unverified"):
-        st.warning("Reference · " + state.upper())
+    if state == "missing":
+        st.info("No saved reference material on this revision.")
+    elif state == "unverified":
+        st.warning("Reference · UNVERIFIED")
     else:
         st.caption("Reference · " + state + " by user")
-    for key, title in [("canonical", "Short answer"), ("solution", "Explanation / derivation"),
+    for key, title in [("canonical", "Reference answer"), ("solution", "Ideal solution"),
                        ("answer_notes", "Sample response"), ("rubric", "Evaluation rubric"),
                        ("alternatives", "Other approaches"), ("mistakes", "Common mistakes"),
                        ("citations", "References")]:
@@ -38,11 +40,19 @@ def report(service: Practice, sid: str) -> None:
     for group, counts in result["grades"].items():
         st.text(f"{group} · {sum(counts.values())} rated · " +
                 " · ".join(f"{k} {n}" for k, n in counts.items()))
-    checks = [a for a in service.attempts(sid) if a.get("evaluation")]
+    records = service.attempts(sid)
+    if any(a.get("notes") for a in records):
+        with st.expander("Personal notes"):
+            for a in records:
+                if a.get("notes"):
+                    st.caption(f"Question {a['question'][:8]} · revision {a['revision']}")
+                    st.text(a["notes"])
+    checks = [a for a in records if a.get("evaluation")]
     if checks:
         with st.expander("Final answers and reasoning"):
             for a in checks:
-                automatic = a["evaluation"]["verdict"] or "Unable to evaluate"
+                automatic = a["evaluation"]["verdict"] or (
+                    "No reference answer available" if a["evaluation"].get("missing_key") else "Unable to evaluate")
                 st.text(f"Question {a['question'][:8]} · revision {a['revision']}")
                 st.text(f"Automatic · {automatic} · Recorded · {a['grade'] or 'Unscored'} ({a['grading']})")
                 if a.get("reasoning_grade"):
@@ -116,10 +126,11 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         service.act(s, action, **fields)
         st.rerun()
 
+    objective = "" if mock else grading_mode(q)
     if not item["submitted"]:
-        if not mock and grading_mode(q) == "math":
-            st.caption("Enter the final value or expression alone in Your answer. Use the other fields for reasoning.")
-        elif not mock and grading_mode(q) == "choices":
+        if objective == "math":
+            st.caption("Only the final value or expression is checked. You assess your own reasoning.")
+        elif objective == "choices":
             st.caption("Enter one choice label or a comma-separated set such as A, C.")
         if not item["running"]:
             st.info("Paused. Your draft is saved.")
@@ -134,10 +145,15 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             st.session_state.draft_error = False
         autosave(s)
         with st.form(key, enter_to_submit=False):
-            answer = st.text_area("Your answer", item["answer"], key="answer" + key)
+            answer = st.text_area("Final answer" if objective else "Your answer",
+                                  item["answer"], key="answer" + key)
             details = st.expander("Optional reasoning") if s["mode"] == "Flashcard recall" else st.container()
-            why = details.text_area("Briefly, why?", item["why"], key="why" + key)
-            work = details.text_area("Intermediate work (optional)", item["work"], key="work" + key)
+            why = details.text_area("My reasoning" if objective else "Briefly, why?", item["why"],
+                                    key="why" + key, height=160 if objective else 100,
+                                    placeholder="Optional · Markdown and LaTeX" if objective else "")
+            scratch = (st.expander("Scratch work", expanded=bool(item["work"]))
+                       if objective and s["mode"] != "Flashcard recall" else details)
+            work = scratch.text_area("Intermediate work (optional)", item["work"], key="work" + key)
             level = item.get("pre_confidence")
             if not item["hints"] and level is None:
                 level = st.selectbox("Confidence before help (1 low to 5 high)", range(1, 6), index=None)
@@ -159,7 +175,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
     verdict = result and result["verdict"]
     if result:
         display = st.success if verdict == "Correct" else st.error if verdict else st.warning
-        display("Final answer · " + (verdict or "Unable to evaluate"))
+        label = "No reference answer available" if not q.get("canonical", "").strip() else "Unable to evaluate"
+        display(f"{verdict} final answer" if verdict else label)
         st.caption(result["explanation"])
         if verdict and result["reference_status"] == "unverified":
             st.caption("Compared against an unverified key. Check the reference before accepting the result.")
@@ -167,10 +184,18 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             st.caption("Reasoning is not automatically checked.")
     if not item["revealed"]:
         if result:
-            st.text("Submitted answer · " + item["answer"])
+            given, expected = st.columns(2)
+            with given:
+                st.caption("Submitted final answer")
+                render(item["answer"])
+            if q.get("canonical", "").strip():
+                with expected:
+                    st.caption("Expected answer")
+                    render(q["canonical"])
         else:
             st.success("Response saved and locked.")
-        if st.button("Compare with reference", key="compare"+key):
+        action = "Reveal ideal solution" if result and q.get("solution", "").strip() else "Compare with reference"
+        if st.button(action, key="compare"+key):
             send("Compare")
         return
 
@@ -179,6 +204,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         st.subheader("Your response")
         for field in ("answer", "why", "work"):
             if item[field]:
+                if objective:
+                    st.caption({"answer": "Final answer", "why": "My reasoning", "work": "Scratch work"}[field])
                 render(item[field])
         st.caption(f"Pre-help confidence {item.get('pre_confidence') or 'unavailable'} · "
                    f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
@@ -197,7 +224,7 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                     st.caption(field.title())
                     render(prepared[field])
     if item["kind"] == "Reveal":
-        st.info("No grade or schedule change for a reveal without an attempt.")
+        st.info("Assisted exposure. No grade or schedule change for a reveal without an attempt.")
         if st.button("Continue", key="continue"+key):
             send("Rate")
         return
@@ -226,6 +253,7 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         rating = None if mock else st.selectbox("FSRS recall", RATINGS, index=None,
                               help="Again = forgot, Hard = effortful, Good = recalled, Easy = effortless.")
         feedback = st.text_area("Written feedback (optional)") if open_response else ""
+        notes = st.text_area("Personal notes (optional)") if not open_response else ""
         scores = {}
         if open_response:
             st.caption("Optional self-ratings · 1 needs work, 5 strong. Leave unobserved dimensions blank.")
@@ -237,6 +265,6 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             if verdict and bool(grade) != bool(reason.strip()):
                 st.error("Select both a replacement grade and a reason, or leave both blank.")
                 return
-            send("Rate", grade=grade, reasoning=reasoning, override_reason=reason,
+            send("Rate", grade=grade, notes=notes, reasoning=reasoning, override_reason=reason,
                  confidence=confidence, errors=errors,
                  assisted=assisted, transfer=transfer, rating=rating, rubric=scores, feedback=feedback)

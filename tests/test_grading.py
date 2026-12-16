@@ -33,8 +33,17 @@ class Answers(TestCase):
         self.assertEqual(self.result("-200", "-202", relative_tolerance=".01"), "Correct")
         self.assertEqual(self.result("-200", "-202.01", relative_tolerance=".01"), "Incorrect")
 
+    def test_exact_real_square_roots(self) -> None:
+        self.assertEqual(self.result("sqrt(2)", r"$\sqrt{8}/2$"), "Correct")
+        self.assertEqual(self.result("2*sqrt(2)", "sqrt(8)"), "Correct")
+        self.assertEqual(self.result("-sqrt(4)", "-2"), "Correct")
+        self.assertEqual(self.result("sqrt(2)", "-sqrt(2)"), "Incorrect")
+        self.assertIsNone(self.result("sqrt(-1)", "sqrt(-1)"))
+        self.assertIsNone(self.result("sqrt(x^2)", "x"))
+        self.assertIsNone(self.result("sqrt(2)", "1.41", absolute_tolerance=".01"))
+
     def test_polynomial_identities(self) -> None:
-        for a, b in [("(x+1)^2", "x**2 + 2x + 1"), ("(x+y)(x-y)", "x^2-y^2"),
+        for a, b in [("2*x + 2*x", "4*x"), ("(x+1)^2", "x**2 + 2x + 1"), ("(x+y)(x-y)", "x^2-y^2"),
                      ("2*(x/4)", r"\frac{x}{2}"), ("-x^{2}", "-(x*x)"),
                      ("(x+1)/2", "0.5x + .5")]:
             self.assertEqual(self.result(a, b), "Correct")
@@ -62,6 +71,7 @@ class Answers(TestCase):
         self.assertIsNone(self.result("A", "A or B", **opts))
 
     def test_specialized_questions_and_missing_key(self) -> None:
+        self.assertIsNone(evaluate(dict(type="Conceptual", canonical="Synthetic discussion"), "1"))
         for kind in ("Coding", "HR", "Behavioral", "Research", "Technical experience"):
             self.assertIsNone(evaluate(dict(type=kind, canonical="1"), "1"))
         for fmt in ("Code", "Research discussion", "Open response", "Presentation"):
@@ -96,7 +106,7 @@ class Review(TestCase):
             app.radio[0].set_value("Add question").run()
             app.text_area[0].input("Synthetic difference")
             next(s for s in app.selectbox if s.label == "Question type").select("Mathematics").run()
-            next(s for s in app.text_area if s.label == "Short answer").input("-2").run()
+            next(s for s in app.text_area if s.label == "Reference answer").input("-2").run()
             self.assertTrue(any("Reference · unverified" in c.value for c in app.caption))
             for action in ("Save question", "Edit question", "Save question"):
                 next(b for b in app.button if b.label == action).click().run()
@@ -155,13 +165,46 @@ class Review(TestCase):
         self.assertEqual((event["grade"], event["grading"]), ("Correct", "objective"))
         self.assertIsNone(event["reasoning_grade"])
 
+    def test_assisted_exposure_and_independent_repeat(self) -> None:
+        key = self.bank.save(self.q)
+        self.practice.start("Mixed", {}, 1)
+        self.act("Reveal", pre_confidence=1)
+        self.act("Rate")
+        reveal, = self.practice.attempts()
+        self.assertTrue(reveal["assisted"])
+        self.assertFalse(reveal["independent"])
+        self.assertIsNone(reveal["grade"])
+        self.assertFalse(self.practice.cards())
+        self.submit("-2")
+        self.act("Rate", rating="Good", notes="Synthetic reminder")
+        event = self.practice.attempts()[-1]
+        self.assertEqual(event["cohort"], "Repeat")
+        self.assertTrue(event["independent"])
+        self.assertEqual(event["notes"], "Synthetic reminder")
+        self.assertNotIn(b"Synthetic reminder", self.bank.export())
+        self.assertIn(key, self.practice.cards())
+
+    def test_distinguish_missing_key_from_unsupported(self) -> None:
+        for expected, label in [("", "No reference answer available"), ("sin(x)", "Unable to evaluate")]:
+            with self.subTest(expected=expected):
+                self.bank.save(dict(self.q, prompt="Synthetic " + label, canonical=expected, topics=[label]))
+                self.practice.start("Mixed", {"topics": label}, 1)
+                self.act("Submit", answer="1", why="Unrelated text", pre_confidence=3)
+                with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+                    app = AppTest.from_file("../app.py", default_timeout=15).run()
+                    self.assertIn(label, [w.value for w in app.warning])
+                    self.assertNotIn(self.q["solution"], [m.value for m in app.markdown])
+                self.act("Compare")
+                self.act("Rate", rating="Hard")
+                self.assertIsNone(self.practice.attempts()[-1]["grade"])
+
     def test_missing_reference_unscored(self) -> None:
         self.bank.save(dict(self.q, solution="", canonical="", answer_notes=""))
         self.submit("13")
         self.act("Rate", rating="Again")
         event, = self.practice.attempts()
         self.assertIsNone(event["grade"])
-        self.assertIn("No short answer", event["evaluation"]["explanation"])
+        self.assertTrue(event["evaluation"]["missing_key"])
         self.assertIsNone(read_history(self.bank.db)[0][0].success)
 
     def test_tolerance_round_trip_and_validation(self) -> None:

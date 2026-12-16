@@ -262,7 +262,7 @@ class PracticeTests(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertEqual(status(self.bank.rows()[-1]["data"]), "verified")
             app.button[0].click().run()
-            next(b for b in app.text_area if b.label == "Short answer").input("Changed answer")
+            next(b for b in app.text_area if b.label == "Reference answer").input("Changed answer")
             next(b for b in app.button if b.label == "Save question").click().run()
             self.assertFalse(app.exception)
             self.assertEqual(status(self.bank.rows()[-1]["data"]), "unverified")

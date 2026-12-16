@@ -8,7 +8,7 @@ from sympy.polys.rings import PolyElement, ring
 
 from bank.model import NUMBER, behavioral, decimal_value, status
 
-ENGINE = "final-1"
+ENGINE = "final-2"
 REASONING = ("Sound", "Partially sound", "Needs revision", "Unsure")
 TOKEN = re.compile(rf"{NUMBER}|[a-zA-Z]|\*\*|[-+*/^()]|\s+")
 # Build a fixed rational polynomial ring. No user string enters a SymPy parser.
@@ -145,6 +145,27 @@ class Parser:
         return result
 
 
+def signed_square(raw: str) -> Fraction:
+    """The map x -> x * |x| is injective on reals, including signed square roots."""
+    require(len(raw) <= 256)
+    if "sqrt" not in raw:
+        x = scalar(Parser(raw).parse())
+        return x * abs(x)
+    text = raw.strip().replace("−", "-")
+    if text.startswith("$") and text.endswith("$"):
+        text = text[1:-1].strip()
+    text = re.sub(r"\\sqrt\{([^{}]+)\}", r"sqrt(\1)", text)
+    match = re.fullmatch(
+        rf"([+-]?)\s*(?:({NUMBER})\s*\*\s*)?sqrt\(([^()]+)\)(?:\s*/\s*({NUMBER}))?", text)
+    if not match:
+        raise ValueError("Unsupported radical.")
+    sign, factor, radicand, divisor = match.groups()
+    n = scalar(Parser(radicand).parse())
+    require(n >= 0)
+    scale = decimal_value(factor or "1") / decimal_value(divisor or "1")
+    return (-1 if sign == "-" else 1) * scale * scale * n
+
+
 def selections(raw: str) -> set[str]:
     require(0 < len(raw) <= 256 and raw.isascii())
     labels = re.split(r"\s*[,;]\s*|\s+", raw.strip().upper())
@@ -162,6 +183,11 @@ def mode(q: dict) -> str:
         return "choices"
     if kind in ("coding", "programming"):
         return ""
+    if kind in ("conceptual", "concept") and not fmt:
+        try:
+            signed_square(q.get("canonical", ""))
+        except (ValueError, ArithmeticError):
+            return ""
     if not fmt and kind in ("research", "technical experience", "experimental design",
                             "research methodology", "case study"):
         return ""
@@ -176,7 +202,8 @@ def evaluate(q: dict, answer: str) -> dict | None:
     result = dict(engine=ENGINE, method=method, reference_status=status(q), verdict=None)
     expected = q.get("canonical", "")
     if not expected or expected.isspace():
-        return dict(result, explanation="No short answer on this revision. A solution alone is not an answer key.")
+        return dict(result, missing_key=True,
+                    explanation="This revision has no reference answer. Review any saved solution manually.")
     try:
         if method == "choices":
             key = selections(expected)
@@ -184,6 +211,13 @@ def evaluate(q: dict, answer: str) -> dict | None:
             correct = key == chosen
             explanation = ("The selections match." if correct else
                            f"Missing choices: {len(key - chosen)}. Extra choices: {len(chosen - key)}.")
+        elif "sqrt" in expected or "sqrt" in answer:
+            result["method"] = "radical"
+            correct = signed_square(expected) == signed_square(answer)
+            if not correct and any(decimal_value(q.get(k) or "0") for k in
+                                   ("absolute_tolerance", "relative_tolerance")):
+                return dict(result, explanation="Approximate radical comparisons require manual review.")
+            explanation = ("Equal" if correct else "Different") + " as exact real numbers."
         else:
             target, actual = Parser(expected).parse(), Parser(answer).parse()
             if target.is_ground and actual.is_ground:

@@ -176,8 +176,8 @@ class Interface(unittest.TestCase):
 
         app.text_area[0].input("Synthetic $x^2$").run()
         choose("Mathematics")
-        field("text_area", "Short answer").input("Synthetic result").run()
-        field("text_area", "Solution · Markdown / LaTeX").input("**Proof** $x^2$").run()
+        field("text_area", "Reference answer").input("Synthetic result").run()
+        field("text_area", "Ideal solution · Markdown / LaTeX").input("**Proof** $x^2$").run()
         field("text_input", "Preparation priority").input("High").run()
         field("text_area", "Common mistakes").input("Synthetic caution").run()
         choose("Coding")

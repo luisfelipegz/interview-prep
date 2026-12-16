@@ -187,7 +187,7 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
     data["status"] = select(status_box, "status", "Status", STATUS, q["status"])
     if layout == "personal":
         tags(st, "stories")
-    labels = dict(canonical="Short answer", solution="Solution · Markdown / LaTeX",
+    labels = dict(canonical="Reference answer", solution="Ideal solution · Markdown / LaTeX",
                   rubric="Evaluation rubric", answer_notes="Sample response",
                   hints="Hints · one per line", alternatives="Alternative solutions",
                   mistakes="Common mistakes", citations="Solution citations")
@@ -208,9 +208,9 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
         tags(st, "stories", "Relevant projects · story keys")
 
     if answer == "Multiple choice":
-        st.caption("Short answer accepts a choice label or a comma-separated set such as A, C.")
+        st.caption("Reference answer accepts a choice label or a comma-separated set such as A, C.")
     elif layout in ("standard", "math"):
-        st.caption("Use Short answer for the final value or expression. Put the derivation in Solution.")
+        st.caption("Enter only the final value or expression in Reference answer. Put your Markdown derivation in Ideal solution.")
 
     def area(field: str) -> None:
         hints = {"solution": "Use fenced code blocks with a language." if layout == "code"

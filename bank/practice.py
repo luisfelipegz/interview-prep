@@ -243,7 +243,7 @@ class Practice:
     def _finish(self, s: dict, time: datetime, grade: str | None = None, confidence: int | None = None,
                 errors: tuple = (), assisted: bool = False, rating: str | None = None,
                 transfer: bool = False, rubric: dict | None = None, feedback: str = "",
-                override_reason: str = "", reasoning: str | None = None) -> None:
+                override_reason: str = "", reasoning: str | None = None, notes: str = "") -> None:
         item = s["item"]
         attempted = item["kind"] in ("Submit", "Unable")
         mock = s["mode"] == "Mock"
@@ -253,6 +253,7 @@ class Practice:
         verdict = result and result["verdict"]
         check(reasoning is None or (result and result["method"] != "choices" and reasoning in REASONING),
               "Choose a reasoning assessment for a mathematical submission.")
+        check(isinstance(notes, str) and (not notes or attempted), "Notes require a submitted attempt.")
         check(isinstance(override_reason, str), "Invalid override reason.")
         reason = override_reason.strip()
         overridden = bool(verdict and grade is not None and grade != verdict)
@@ -280,7 +281,8 @@ class Practice:
         a = dict(item, session=s["id"], mode=s["mode"], solution_revision=item["revision"],
                  ended=time.isoformat(), grade=grade, post_confidence=confidence,
                  post_confidence_at=time.isoformat() if confidence else None, errors=list(errors),
-                 assisted=bool(item["hints"] or assisted), independent=bool(item["kind"] == "Submit"
+                 notes=notes, assisted=bool(item["kind"] == "Reveal" or item["hints"] or assisted),
+                 independent=bool(item["kind"] == "Submit"
                  and not item["hints"] and not assisted), rating=rating)
         a.update(grading="objective" if verdict and not overridden else "self",
                  rubric_scores=rubric, open_response=open_response)
