@@ -123,3 +123,76 @@ class Storage(unittest.TestCase):
         with self.assertRaises((ValueError, sqlite3.DatabaseError)):
             self.bank.restore(path)
         self.assertEqual(self.bank.export(), before)
+
+
+class UnifiedBank(unittest.TestCase):
+    def setUp(self) -> None:
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.path = Path(root.name)
+        self.bank = Bank(self.path / "synthetic")
+        self.addCleanup(self.bank.db.close)
+        base = example()["sources"][0]
+        self.question = dict(example(), type="Quantitative", topics=["Probability"],
+                             answer_format="Derivation", sources=[
+            dict(base, companies=[], origin="Textbook", reference="Synthetic chapter"),
+            dict(base, companies=["Example A"], assessment_format="Online Assessment",
+                 role="Analyst", date="2026-03-03"),
+            dict(base, companies=["Example B"], assessment_format="Phone Screening"),
+        ])
+
+    def test_independent_facets_and_occurrences(self) -> None:
+        from bank.ingest import extract
+        item, = extract(json.dumps([self.question]), True)
+        self.bank.commit_review([item], self.bank.export())
+        row, = self.bank.rows()
+        q = row["data"]
+        self.assertEqual(q["sources"], self.question["sources"])
+        for key, value in dict(topics="Probability", type="Quantitative", origin="Textbook",
+                               tracks="Science", skills="Reasoning", companies="Example B",
+                               assessment_format="Online Assessment", answer_format="Derivation").items():
+            self.assertTrue(matches(q, "", {key: value}))
+            self.assertFalse(matches(q, "", {key: "Other"}))
+        self.assertFalse(matches(q, "", dict(companies="Example B", assessment_format="Online Assessment")))
+        self.assertTrue(matches(q, "Analyst", dict(companies="Example A", assessment_format="Online Assessment")))
+        self.assertIn("2026-03-03", markdown([row]))
+        self.assertEqual(json.loads(self.bank.export())["version"], 3)
+        other = Bank(self.path / "copy")
+        self.addCleanup(other.db.close)
+        other.merge(self.bank.export())
+        self.assertEqual(other.export(), self.bank.export())
+
+    def test_format_taxonomy_keeps_evidence(self) -> None:
+        key = self.bank.save(self.question)
+        field = "assessment_format"
+        self.bank.curate(field, "Rename", "Online Assessment", "Remote test")
+        self.bank.curate(field, "Merge", "Phone Screening", "Remote test")
+        rows = self.bank.rows()
+        self.assertEqual(rows[0]["data"], self.question)
+        latest = rows[-1]
+        self.assertEqual(latest["id"], key)
+        a, b, c = latest["data"]["sources"]
+        self.assertNotIn(field, a)
+        self.assertEqual(b[field], c[field])
+        self.assertNotEqual(b["companies"], c["companies"])
+        self.bank.curate(field, "Archive", "Remote test")
+        self.bank.save(dict(latest["data"], title="Edited"), latest)
+        for fmt in ("Independent practice", "Remote test"):
+            with self.assertRaises(ValueError):
+                self.bank.save(dict(example("New"), sources=[dict(b, assessment_format=fmt)]))
+        with self.assertRaises(ValueError):
+            self.bank.save(dict(example("New"), sources=[dict(a, date="2025-02-29")]))
+
+    def test_all_types_share_practice_and_mock(self) -> None:
+        from bank.practice import Practice
+        from bank.taxonomy import SEEDS
+        p = Practice(self.bank.db)
+        for kind in [*SEEDS["type"], "Custom discussion"]:
+            key = self.bank.save(dict(self.question, type=kind, prompt="Synthetic " + kind))
+            p.start("Flashcard recall", {}, 1, question=key)
+            self.assertEqual(p.session()["item"]["question"], key)
+            p.act(p.session(), "Skip")
+            p.mock({"mode": "Mixed", "question": key}, 5, 1)
+            self.assertEqual(p.session()["item"]["question"], key)
+            p.act(p.session(), "Skip")
+        self.assertEqual(len(self.bank.rows()), len(SEEDS["type"]) + 1)

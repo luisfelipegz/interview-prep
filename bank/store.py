@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from bank.model import check, validate
+from bank.model import CONTEXT, check, validate
 from bank.storage import database_path, private_directory
 from bank.taxonomy import Vocabulary
 from bank import study_store, interviews
@@ -39,7 +39,7 @@ def parse(raw: bytes) -> list[dict]:
 def unpack(raw: bytes) -> tuple[list[dict], list[dict]]:
     doc = json.loads(raw, object_pairs_hook=unique_keys)
     terms = []
-    if isinstance(doc, dict) and type(doc.get("version")) is int and doc["version"] == 2:
+    if isinstance(doc, dict) and type(doc.get("version")) is int and doc["version"] in (2, 3):
         check("taxonomy" in doc, "Missing taxonomy.")
         terms = Vocabulary(doc.pop("taxonomy")).terms
         doc["version"] = 1
@@ -74,7 +74,14 @@ def catalog(db: sqlite3.Connection) -> list[dict]:
 def snapshot(db: sqlite3.Connection) -> bytes:
     doc = envelope(read_rows(db))
     if db.execute("PRAGMA user_version").fetchone()[0] >= 2:
-        doc.update(version=2, taxonomy=catalog(db))
+        terms = catalog(db)
+        # Keep old review digests stable until the first extended payload.
+        extended = any(t["field"] == "assessment_format" for t in terms) or any(
+            "answer_format" in r["data"] or any(
+                s["origin"] == "Personal assessment" or set(CONTEXT).intersection(s)
+                for s in r["data"]["sources"])
+            for r in doc["rows"])
+        doc.update(version=3 if extended else 2, taxonomy=terms)
     return json.dumps(doc, indent=2, ensure_ascii=False).encode()
 
 
@@ -95,10 +102,10 @@ class Bank:
         self.db.execute("PRAGMA trusted_schema=OFF")
         self.db.execute("PRAGMA foreign_keys=ON")
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
-        check(version in (0, 1, 2, 3, 4, 5), "Unsupported database version.")
-        if version == 5:
+        check(version in (0, 1, 2, 3, 4, 5, 6), "Unsupported database version.")
+        if version == 6:
             return
-        if version in (1, 2, 3, 4):
+        if version in (1, 2, 3, 4, 5):
             self.backup()
         try:
             self._migrate()
@@ -117,7 +124,7 @@ class Bank:
             CREATE TABLE IF NOT EXISTS taxonomy(id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
             INSERT OR IGNORE INTO taxonomy VALUES (1,'[]');
         """ + SCHEMA + study_store.SCHEMA + interviews.SCHEMA + """
-            PRAGMA user_version=5;
+            PRAGMA user_version=6;
             COMMIT;
         """)
 
@@ -220,7 +227,7 @@ class Bank:
         source = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
         try:
             source.execute("PRAGMA trusted_schema=OFF")
-            check(source.execute("PRAGMA user_version").fetchone() in ((1,), (2,), (3,), (4,), (5,))
+            check(source.execute("PRAGMA user_version").fetchone() in ((1,), (2,), (3,), (4,), (5,), (6,))
                   and source.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
                   and not source.execute("PRAGMA foreign_key_check").fetchall(), "Invalid backup.")
             practice = {}

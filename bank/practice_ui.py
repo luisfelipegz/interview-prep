@@ -5,10 +5,11 @@ from typing import Callable
 import streamlit as st
 
 from bank.drafts import autosave
-from bank.model import companies, status, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
+from bank.model import facet, status, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 from bank.practice import ERRORS, GRADES, MODES, RATINGS, Practice, hints
 
-FILTERS = dict(topics="Topic", skills="Skill", tracks="Career track", techniques="Technique",
+FILTERS = dict(assessment_format="Assessment format", origin="Source origin",
+               answer_format="Expected answer format", subtopics="Subtopic", topics="Topic", skills="Skill", tracks="Career track", techniques="Technique",
                companies="Reviewed company", type="Question type", difficulty="Difficulty")
 
 
@@ -62,17 +63,18 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         st.caption("Only active questions are eligible. Mixed rotates due, new and other questions.")
         mode = st.selectbox("Mode", MODES)
         limit = st.number_input("Maximum questions", 1, 500, 5)
+        minutes = st.number_input("Time budget in minutes (0 for untimed)", 0, 240, 0)
+        st.caption("Due uses spaced repetition. Flashcard recall uses a short response. Timed sessions end after the current question.")
         filters = {}
         with st.expander("Narrow the session"):
             for field, name in FILTERS.items():
                 choices = set()
                 for r in rows:
                     q = r["data"]
-                    values = companies(q) if field == "companies" else q[field]
-                    choices.update(values if isinstance(values, list) else [values])
+                    choices.update(facet(q, field))
                 filters[field] = st.selectbox(name, sorted(choices - {""}), index=None, placeholder="All")
         if st.button("Start practice", type="primary"):
-            service.start(mode, filters, limit)
+            service.start(mode, filters, limit, minutes=minutes or None)
             st.rerun()
         labels = service.session_labels()
         if labels:
@@ -90,6 +92,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
     if mock:
         st.text(" · ".join(item[k] for k in ("interview", "target_track", "target_company", "audience", "depth", "length") if item[k]))
         st.caption("Written mock · shared time budget. Finish the current response when time runs out.")
+    if q.get("answer_format"):
+        st.text("Expected answer · " + q["answer_format"])
     render(q["prompt"])
     if item.get("variation"):
         st.text("Follow-up · " + item["variation"])
@@ -115,8 +119,9 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         autosave(s)
         with st.form(key, enter_to_submit=False):
             answer = st.text_area("Your answer", item["answer"], key="answer" + key)
-            why = st.text_area("Briefly, why?", item["why"], key="why" + key)
-            work = st.text_area("Intermediate work (optional)", item["work"], key="work" + key)
+            details = st.expander("Optional reasoning") if s["mode"] == "Flashcard recall" else st.container()
+            why = details.text_area("Briefly, why?", item["why"], key="why" + key)
+            work = details.text_area("Intermediate work (optional)", item["work"], key="work" + key)
             level = item.get("pre_confidence")
             if not item["hints"] and level is None:
                 level = st.selectbox("Confidence before help (1 low to 5 high)", range(1, 6), index=None)

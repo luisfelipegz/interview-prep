@@ -12,6 +12,7 @@ SECTIONS = [
     "Mock interview",
     "Story bank",
     "Prepared answers",
+    "Research preparation",
     "Coverage",
     "Response history",
 ]
@@ -125,7 +126,7 @@ def launch(service: Practice, settings: dict, minutes: int, limit: int) -> None:
 
 
 def answer_editor(
-    store: Preparation, service: Practice, answers: dict, stories: dict, questions: dict
+    store: Preparation, service: Practice, answers: dict, stories: dict, questions: dict, research: bool = False
 ) -> None:
     if not questions:
         st.info("Start with Add question. Drafts can have prepared answers.")
@@ -133,7 +134,7 @@ def answer_editor(
     qid = st.selectbox(
         "Interview question",
         list(questions),
-        key="prep_question",
+        key="research_question" if research else "prep_question",
         format_func=lambda k: label(questions[k], k),
     )
     q = questions[qid]
@@ -173,9 +174,10 @@ def answer_editor(
     ):
         data = dict(
             question=qid,
-            title=st.text_input("Variant title", old.get("title", "")).strip(),
+            title=st.text_input("Variant title", old.get("title", ""),
+                                help="Name this version of your response. Save standard solutions in Question Bank → Edit question.").strip(),
         )
-        default = old.get("mode") or category(q) or "Technical experience"
+        default = old.get("mode") or ("Research" if research else category(q)) or "Problem walkthrough"
         data["mode"] = st.selectbox(
             "Interview type", MODES[:-1], index=MODES.index(default)
         )
@@ -240,13 +242,13 @@ def mock_form(service: Practice, questions: dict, answers: dict) -> None:
             st.rerun()
         return
     st.caption(
-        "Use active Behavioral, HR, Research, Experimental design or Technical experience questions. A prepared variant can include any other type."
+        "Mixed accepts every active question. Use a prepared answer for a specific rehearsal style. For timed problem solving with correctness grades, use Practice."
     )
     records = [r["data"] for r in answers.values()]
     pool = list(questions.values())
     settings = {}
     with st.form("mock"):
-        settings["mode"] = st.selectbox("Interview type", MODES, index=4)
+        settings["mode"] = st.selectbox("Interview type", MODES, index=MODES.index("Mixed"))
         for key, name, options in [
             (
                 "track",
@@ -328,6 +330,9 @@ def interviews(db: sqlite3.Connection, rows: list[dict]) -> None:
         story_editor(store, stories, questions)
     elif section == "Prepared answers":
         answer_editor(store, service, answers, stories, questions)
+    elif section == "Research preparation":
+        st.caption("Choose any bank question. Prepare the method, assumptions, evidence, limitations and likely follow-ups. New variants default to Research.")
+        answer_editor(store, service, answers, stories, questions, research=True)
     elif section == "Coverage":
         st.caption(
             "Counts reflect tagged preparation material only. Empty areas say nothing about professional ability. See Analytics for self-ratings."

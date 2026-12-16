@@ -109,7 +109,7 @@ class Interface(unittest.TestCase):
         click("Apply suggestions")
         click("Edit entry and sources")
         app.text_area[0].input("Edited prompt")
-        app.selectbox[3].select("Self authored")
+        next(b for b in app.selectbox if b.label == "Origin").select("Self authored")
         click("Apply edits")
         click("Preview final import")
         click("Approve final import")

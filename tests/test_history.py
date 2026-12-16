@@ -194,6 +194,17 @@ class Review(unittest.TestCase):
         self.queue.discard(key, stamp)
         self.assertFalse(self.queue.batches())
 
+    def test_review_adds_explicit_context_only(self) -> None:
+        key = self.queue.create(extract("Explain this online assessment?", "Answer: synthetic"))
+        stamp, _, items = self.queue.load(key)
+        source = items[0]["data"]["sources"][0]
+        self.assertNotIn("assessment_format", source)
+        source.update(assessment_format="Synthetic assessment", role="Synthetic role")
+        items[0].update(action="Create")
+        self.queue.save(key, stamp, items)
+        self.queue.commit(key, self.queue.load(key)[0])
+        self.assertEqual(self.bank.rows()[0]["data"]["sources"][0], source)
+
     def test_merge_link_audit(self) -> None:
         target = self.bank.save(example())
         items = [

@@ -14,7 +14,7 @@ from fsrs import Card, Rating, Scheduler
 from bank.interviews import Preparation, select_mock
 from bank.model import check, matches, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 
-MODES = ("Mixed", "Due", "Random", "Unseen", "Missed / weak")
+MODES = ("Mixed", "Due", "Random", "Unseen", "Missed / weak", "Flashcard recall")
 ERRORS = ("Conceptual", "Method recognition", "Algebra/arithmetic", "Coding",
           "Interpretation", "Timing", "Explanation/communication", "Other")
 GRADES = ("Correct", "Partial", "Incorrect", "Unsure")
@@ -147,6 +147,8 @@ class Practice:
                 rows = [r for r in rows if r["id"] == question]
                 check(revision is None or (rows and rows[0]["revision"] == revision),
                       "Question changed. Review the latest revision first.")
+            if minutes is not None:
+                check(type(minutes) is int and 1 <= minutes <= 240, "Choose 1–240 minutes.")
             if mode == "Mock":
                 check(type(minutes) is int and 1 <= minutes <= 240, "Choose a session duration.")
                 chosen = select_mock(rows, Preparation(self.db).latest("answer"), attempts,
@@ -279,9 +281,9 @@ class Practice:
                          version=version("fsrs"))
             self.db.execute("INSERT INTO reviews VALUES(?,?)", (a["id"], json.dumps(event)))
         s["position"] += 1
-        if mock:
+        if s.get("minutes"):
             s["elapsed"] = s.get("elapsed", 0) + item["seconds"]
-        if s["position"] == len(s["queue"]) or (mock and s["elapsed"] >= 60 * s["minutes"]):
+        if s["position"] == len(s["queue"]) or (s.get("minutes") and s["elapsed"] >= 60 * s["minutes"]):
             s.update(done=True, ended=time.isoformat())
         else:
             s["item"] = self._begin(s["queue"][s["position"]], time)
@@ -314,12 +316,13 @@ def validate_practice(tables: dict, rows: list[dict]) -> None:
         for sid, done, raw in tables["sessions"]:
             s = json.loads(raw)
             check(s["id"] == sid and s["done"] == done and s["mode"] in (*MODES, "Mock"), "Invalid session.")
+            if s.get("minutes") is not None or s["mode"] == "Mock":
+                check(type(s.get("minutes")) is int and 1 <= s["minutes"] <= 240, "Invalid session duration.")
             for ref in s["queue"]:
                 pointer = (ref["question"], ref["revision"])
                 check(pointer in refs and ref["id"] not in slots, "Invalid session revision.")
                 slots[ref["id"]] = (sid, *pointer)
                 if s["mode"] == "Mock":
-                    check(type(s["minutes"]) is int and 1 <= s["minutes"] <= 240, "Invalid mock duration.")
                     mock_slots[ref["id"]] = ref
             if not done:
                 item = s["item"]

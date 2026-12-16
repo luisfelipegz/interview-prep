@@ -97,3 +97,7 @@ After the text workflows are stable, evaluate screenshot and document parsing ag
 - Require a fresh checkout to launch with an empty private bank. Verify cross-platform path selection, unsafe directory rejection, safe backups and review storage, no telemetry by default and synthetic test isolation.
 - Verify forced staging, binary disguises and prohibited paths fail offline checks. Exercise the full regression suite in a fresh environment.
 - Obtain owner approval before publishing audited changes. The public software is MIT licensed. Future work must preserve the same boundary for reference resources, study plans, model inputs and derived analytics.
+
+## Unified question bank
+
+Validate one prompt across multiple sources, occurrence-specific company evidence, independent grading, timed practice, flashcards and written mocks. Check v5 safety backups, review fingerprints, FSRS and analytics continuity. Run the synthetic browser check in addition to unit and privacy checks.

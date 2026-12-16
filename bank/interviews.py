@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS preparation(
 CREATE TRIGGER IF NOT EXISTS immutable_preparation BEFORE UPDATE ON preparation
 BEGIN SELECT RAISE(ABORT, 'Preparation revisions are append-only'); END;
 """
-MODES = ("Behavioral", "HR", "Research", "Technical experience", "Mixed")
+MODES = ("Behavioral", "HR", "Research", "Technical experience", "Problem walkthrough", "Mixed")
 COMPETENCIES = (
     "Leadership",
     "Collaboration",
@@ -193,7 +193,7 @@ def category(q: dict) -> str | None:
     name = q["type"].strip().casefold()
     if name in ("hr", "human resources", "hr interview"):
         return "HR"
-    if name in ("research", "research interview", "experimental design"):
+    if name in ("research", "research interview", "experimental design", "research methodology"):
         return "Research"
     if name in (
         "technical experience",
@@ -202,6 +202,10 @@ def category(q: dict) -> str | None:
         "project discussion",
     ):
         return "Technical experience"
+    if q.get("answer_format") == "Research discussion":
+        return "Research"
+    if q.get("answer_format") in ("Open response", "Presentation"):
+        return None
     return "Behavioral" if behavioral(q) else None
 
 
@@ -243,10 +247,10 @@ def select_mock(
         choices = []
         for aid, record in by_question[key] or [(None, None)]:
             data = record["data"] if record else {}
-            kind = data.get("mode", category(q))
+            kind = data.get("mode") or category(q) or "Problem walkthrough"
             if settings.get("answer") and settings["answer"] != aid:
                 continue
-            if not kind or mode not in ("Mixed", kind):
+            if mode not in ("Mixed", kind):
                 continue
             if any(
                 settings.get(k)

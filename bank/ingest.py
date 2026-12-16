@@ -66,7 +66,7 @@ def extract(text: str, structured: bool = False) -> list[dict]:
         try:
             if isinstance(obj, str):
                 obj = {"prompt": obj}
-            check(isinstance(obj, dict) and obj.keys() <= blank().keys() | set(REFERENCE), "Unknown question fields.")
+            check(isinstance(obj, dict) and obj.keys() <= blank().keys() | set(REFERENCE) | {"answer_format"}, "Unknown question fields.")
             q = blank() | obj
             check(isinstance(q["prompt"], str), "Invalid prompt.")
             if q["title"] == "":
@@ -159,7 +159,7 @@ def suggestions(q: dict, vocab: Vocabulary) -> dict:
     text = normalized(q["prompt"])
     found = {}
     for t in vocab.terms:
-        if not t["archived"] and any(re.search(r"(?<!\w)" + re.escape(n.casefold()) + r"(?!\w)", text)
+        if t["field"] != "assessment_format" and not t["archived"] and any(re.search(r"(?<!\w)" + re.escape(n.casefold()) + r"(?!\w)", text)
                                       for n in [t["name"], *t["aliases"]]):
             found.setdefault(t["field"], []).append(t["name"])
     return found

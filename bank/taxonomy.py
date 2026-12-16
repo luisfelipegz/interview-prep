@@ -1,18 +1,23 @@
 """Dimension-scoped canonical names. Old names remain resolvable aliases."""
 from copy import deepcopy
 
-from bank.model import check, labels
+from bank.model import check, labels, facet, validate_format
 
-FIELDS = ("topics", "subtopics", "skills", "techniques", "tracks", "type")
+FIELDS = ("topics", "subtopics", "skills", "techniques", "tracks", "type", "assessment_format")
 SEEDS = {
     "type": ["Conceptual", "Quantitative", "Coding", "Technical", "Research",
-             "Experimental design", "Behavioral", "HR", "Case study"],
-    "topics": ["Machine learning", "Data science", "Physics"],
+             "Experimental design", "Behavioral", "HR", "Case study",
+             "Mathematics", "Statistics", "Probability", "Machine learning", "Data science",
+             "Physics", "Technical experience", "Research methodology"],
+    "assessment_format": ["Online Assessment", "Live Technical Interview", "Phone Screening",
+                          "Take-home Assignment", "On-site Interview", "Behavioral Interview",
+                          "HR Screening", "Research Presentation"],
+    "topics": ["Machine learning", "Data science", "Physics", "Probability", "Statistics", "Mathematics"],
 }
 
 
 def values(q: dict, field: str) -> list[str]:
-    return [q[field]] if field == "type" else q[field]
+    return facet(q, field)
 
 
 def entry(field: str, name: str) -> dict:
@@ -42,6 +47,8 @@ class Vocabulary:
         names = [term["name"], *term["aliases"]]
         labels(names)
         for name in names:
+            if term["field"] == "assessment_format":
+                validate_format(name)
             check(not self.find(term["field"], name), "Category name or alias already in use.")
             self.lookup[term["field"], name.casefold()] = term
         self.terms.append(term)
@@ -56,6 +63,16 @@ class Vocabulary:
     def resolve(self, data: dict, previous: dict | None = None) -> dict:
         q = deepcopy(data)
         for field in FIELDS:
+            if field == "assessment_format":
+                for source in q["sources"]:
+                    name = source.get(field)
+                    term = self.find(field, name) if name else None
+                    if term:
+                        old = dict(source, assessment_format=term["name"])
+                        check(not term["archived"] or (previous and old in previous["sources"]),
+                              "Restore the archived assessment format before assigning it.")
+                        source[field] = term["name"]
+                continue
             names = []
             for name in values(q, field):
                 term = self.find(field, name)

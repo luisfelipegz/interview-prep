@@ -123,3 +123,9 @@ The mock selector accepts active questions, current variants, prior attempts, fi
 Practice owns the single open session, concurrency checks, written draft lifecycle and feedback. The session budget sums active writing seconds, excluding explicit pauses and review time. A response may finish beyond the limit. Mock attempts count as exposure and practice time. Their self-ratings feed communication summaries and exploratory rehearsal suggestions. They have no technical success value or recall event. An earlier question's normal FSRS card is retained. Coverage counts explicit tags independently of performance.
 
 Written responses use the shared practice service and response format marker. A future input adapter could supply another format after a separate consent and storage review. There is no microphone access, external transcription or model-based judgment.
+
+## Unified capture and rehearsal
+
+Use the question revision as the single content record. Each source can carry occurrence details so the same question can have a citation and multiple encounters without joining unrelated company and format tags. Renaming an assessment format updates nested source fields through new revisions. Historical recovery and bulk suggestions never assign an assessment format. A reviewed merge adds distinct sources while keeping the target question's answer settings.
+
+The editor, bank filters and practice share facet lookup. Practice pins the revision and reads its expected answer format. Session mode and budget are independent of provenance. Flashcards use the same draft fields with optional reasoning collapsed. Timed practice shares the mock clock but keeps practice grading and FSRS. Mixed mock selection accepts every active question and preserves pinned prepared variants. Research preparation is another view of the same private records.

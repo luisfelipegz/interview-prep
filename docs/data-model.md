@@ -26,7 +26,7 @@ Use any combination of type and facets for quantitative, coding, ML, data scienc
 | --- | --- |
 | Question | ID, creation time, current revision, status (draft, active, archived), optional parent question and variation family. Archive preserves history. |
 | QuestionRevision | Question ID, revision number, saved time, title, prompt Markdown, type key, difficulty, language, optional rubric. Unique by question and revision number. |
-| QuestionType | Stable key, label and evaluation mode. Seed technical problem, coding, concept, case study, research discussion, behavioral and HR. New labels can reuse an existing mode. |
+| QuestionType | Extensible label. Expected answer format independently selects evaluation. Seed technical problem, coding, concept, case study, research discussion, behavioral and HR. New labels can reuse an existing mode. |
 | ContentBlock | Revision, kind, position, Markdown body. Ordered hints, solutions, alternative approaches, common mistakes and explanations. Preserve LaTeX and fenced code with Python, C++ or arbitrary language labels. |
 | Term and RevisionTerm | Stable ID, kind, label, aliases, optional parent, retirement status. Many terms per revision. Kinds include topic, skill, technique, career track and tag. Subtopics use acyclic parent links. |
 | QuestionLink | From and to question IDs and relationship such as prerequisite, related or variation. Reject self-links. |
@@ -64,7 +64,7 @@ Analytics uses schema v3 without changing existing rows. New attempt payloads ad
 - Independent success rate is correct over scored unassisted attempts after deduplication. Assisted success rate is the equivalent within assisted attempts. Recorded hints or declared help imply assisted. An Unable result remains in its corresponding support group so unsuccessful efforts do not disappear. Unknown assistance is excluded from both rates. Different groups can contain the same question. Rates do not sum to 100%.
 - A delayed observation is a scored repeat at least 30 full days after the immediately preceding non-skipped exposure, which must be correct and from the same grading source. An intervening reveal or miss breaks eligibility. Use the latest qualifying observation per UUID. Missing follow-up contributes neither success nor failure.
 - Calibration groups the latest scored confidence pair per UUID by level 1–5 and reports observed correctness. Only timestamped pre-help ratings at or before the first hint, submission and reveal are eligible. These levels are not probabilities. Recurring errors count distinct UUIDs with the error on their latest attempt. Multiple errors may apply and absence of a label does not prove error-free work.
-- Behavioral, HR, their common English variants and questions with a nonempty rubric are open responses. No binary grade enters these metrics. Use latest available user score per UUID for each dimension. Show medians, observed counts and low (1–2) and high (4–5) counts. A communication rehearsal suggestion needs at least five ratings and two low scores on distinct questions. Missing scores are never imputed.
+- When expected answer format is unspecified, behavioral, HR, their common English variants and questions with a nonempty rubric are open responses. No binary grade enters these metrics. Use latest available user score per UUID for each dimension. Show medians, observed counts and low (1–2) and high (4–5) counts. A communication rehearsal suggestion needs at least five ratings and two low scores on distinct questions. Missing scores are never imputed.
 
 ### Intervals, trends and comparability
 
@@ -106,7 +106,7 @@ Map public skill identifiers to internal term IDs. Keep identifiers stable acros
 
 ## Milestone 3.5 private review data
 
-Historical recovery originally shipped on schema v3. Bank interchange remains v2. Each historical candidate uses a new UUID and the existing payload. Source origins add Study discussion and Partial handoff. A reviewed candidate preserves evidence as a serialized original in the revision, including source kind, conversation ID, title, date, turn speaker, message ID, timestamp, excerpts, proposed attribution, wording quality and warning flags. Unknown identifiers remain blank. Candidate IDs from handoffs are separate metadata. An employer mentioned in handoff metadata is a claim for inspection only.
+Historical recovery originally shipped on schema v3. Legacy bank payloads retain v2 interchange. Each historical candidate uses a new UUID and the existing payload. Source origins add Study discussion and Partial handoff. A reviewed candidate preserves evidence as a serialized original in the revision, including source kind, conversation ID, title, date, turn speaker, message ID, timestamp, excerpts, proposed attribution, wording quality and warning flags. Unknown identifiers remain blank. Candidate IDs from handoffs are separate metadata. An employer mentioned in handoff metadata is a claim for inspection only.
 
 A short answer is populated only from labeled assistant or summary material. Other explanation text remains in solution. Possible contradictions suppress the short answer. Optional discussion_only lists user message IDs containing explicit difficulty statements. It creates no attempt, grade, mastery estimate or scheduler event.
 
@@ -148,3 +148,13 @@ Migration creates the preparation table and an update guard in the existing tran
 Mock sessions use the existing sessions and attempts tables. Each queue item pins the question revision and optional prepared answer ID and revision. The selected follow-up and audience context travel with the item. Session elapsed seconds accumulate across prompts. Written attempts record optional feedback, sparse rubric scores, assistance, confidence and duration. Mock ratings remain null for FSRS and open_response is true even for a normally scored research question.
 
 The private backup validates preparation revision order, references, linked queue entries and mock attempts before replacement. Restoring a pre-v5 snapshot clears newer preparation records after a safety backup. Bank JSON v2 and Markdown do not include preparation payloads, feedback or practice attempts. Existing notes in the question itself remain part of bank exports.
+
+## SQLite v6 and bank JSON v3
+
+One UUID identifies each question across revisions. The v6 migration creates a private safety backup before advancing the schema marker. It keeps the existing tables and all original revision bytes. Restore accepts SQLite v1 through v6. Old questions have no inferred assessment context.
+
+Each source can record one occurrence using optional strings `assessment_format`, `role` and `date` (YYYY-MM-DD). Keep the company's evidence in the same record with its origin, reference, URL, confidence and review flag. Use separate entries for separate companies when adding occurrence details. Existing multi-company evidence remains valid without occurrence details. A custom format follows the same alias, archive and revision rules as other categories.
+
+Optional question-level `answer_format` supports Short answer, Code, Derivation and Multiple choice for self-rated correctness. Open response, Research discussion, Behavioral response and Presentation use rubric fit. Missing format keeps the previous grading rules. Mocks always assess communication separately. No automatic code execution or objective grading occurs.
+
+Bank snapshots use v3 if any revision contains the new fields or Personal assessment origin, or the saved taxonomy includes assessment formats. Other v2 snapshots retain their exact digest for pending reviews. Import accepts v1 through v3. Only SQLite backups include sessions, schedules, private preparation and study records.

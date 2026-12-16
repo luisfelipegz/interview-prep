@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import streamlit as st
 
-from bank.model import (CONFIDENCE, FACETS, ORIGINS, STATUS, blank, companies,
+from bank.model import (CONFIDENCE, FACETS, ORIGINS, STATUS, blank, facet, ANSWER_FORMATS, CONTEXT,
                         markdown, matches)
 from bank.store import Bank, current, parse
 from bank.storage import data_home, save_export
@@ -15,7 +15,6 @@ from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary, values
 from bank.model import validate, status, VERIFICATION
 from bank.interview_ui import interviews, launch
-from bank.interviews import category, Preparation
 from bank.study_ui import study_page
 from bank.practice import Practice
 from bank.analytics_ui import dashboard
@@ -31,7 +30,8 @@ DEFAULTS = {
     "priority": ["Low", "Medium", "High"],
     "status": list(STATUS),
 }
-NAMES = {"tracks": "Career tracks", "stories": "Story keys", "type": "Question type",
+NAMES = {"assessment_format": "Assessment format", "origin": "Source origin",
+         "answer_format": "Expected answer format", "tracks": "Career tracks", "stories": "Story keys", "type": "Question type",
          "companies": "Reviewed companies", "answer_notes": "Behavioral answer notes",
          "target": "Target interview", "mistakes": "Common mistakes"}
 
@@ -49,8 +49,7 @@ def options(rows: list[dict], field: str) -> list[str]:
     values = list(DEFAULTS.get(field, []))
     for row in rows:
         q = row["data"]
-        items = companies(q) if field == "companies" else q[field]
-        values.extend(items if isinstance(items, list) else [items])
+        values.extend(facet(q, field))
     return list(dict.fromkeys(v for v in values if v))
 
 
@@ -59,8 +58,8 @@ def show(row: dict) -> None:
     st.caption(f"Revision {row['revision']} · {row['created']} · {q['status']}")
     st.text(q["title"])
     render(q["prompt"])
-    for k in ("type", "difficulty", "priority", "target", *FACETS):
-        if q[k]:
+    for k in ("type", "answer_format", "difficulty", "priority", "target", *FACETS):
+        if q.get(k):
             st.text(f"{label(k)} · " + (", ".join(q[k]) if isinstance(q[k], list) else q[k]))
     if q["hints"]:
         with st.expander("Hints"):
@@ -69,7 +68,8 @@ def show(row: dict) -> None:
         reference(q, render)
     for s in q["sources"]:
         state = "Reviewed" if s["reviewed"] else "Unreviewed"
-        st.text(" · ".join([s["origin"], s["confidence"], state, *s["companies"]]))
+        st.text(" · ".join([s["origin"], s["confidence"], state, *s["companies"],
+                          *[s[k] for k in CONTEXT if s.get(k)]]))
         st.text("\n".join(filter(None, [s["reference"], s["url"]])))
 
 
@@ -89,7 +89,7 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
     if quick:
         prefix = st.session_state.setdefault("capture_id", str(uuid4()))
         st.subheader("Quick capture")
-        st.caption("Paste a prompt to save a draft. For practice, choose Active and add an origin.")
+        st.caption("Add any question here, including online assessments and interviews. A prompt saves a draft. Choose Active and an origin for practice.")
     else:
         st.caption("Type new labels directly in the selectors. Active questions need a source.")
     with st.form("form-" + prefix, enter_to_submit=False):
@@ -98,6 +98,7 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                                       placeholder="Write a prompt using Markdown, $math$ or fenced code.")
         if quick:
             status_col, origin_col, company_col = st.columns(3)
+            format_slot = st.empty()
             evidence = st.empty()
             feedback = st.empty()
             actions = st.container(horizontal=True)
@@ -116,6 +117,13 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                 data[k] = column.selectbox(label(k), choices,
                           index=choices.index(q[k]) if q[k] else None,
                           accept_new_options=k != "status") or ""
+        answer = metadata.selectbox("Expected answer format", ANSWER_FORMATS,
+            index=ANSWER_FORMATS.index(q["answer_format"]) if q.get("answer_format") else None,
+            placeholder="Unspecified", help="Discussions, presentations and open or behavioral responses use a rubric. When blank, HR, behavioral and rubric-bearing questions use rubric grading.")
+        if answer:
+            data["answer_format"] = answer
+        else:
+            data.pop("answer_format", None)
         with st.expander("More categories and interview details"):
             for k in ("subtopics", "techniques", "stories"):
                 data[k] = st.multiselect(label(k), choices_for(k), q[k], accept_new_options=True)
@@ -136,6 +144,18 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                 left, right = st.columns(2)
                 origin = (origin_col if first else left).selectbox("Origin", ORIGINS, index=ORIGINS.index(s["origin"])
                                         if s else None, key=f"{prefix}-{i}-origin")
+                formats = choices_for("assessment_format")
+                current_format = s.get("assessment_format")
+                context = {}
+                format_col = st if not first else format_slot
+                context["assessment_format"] = format_col.selectbox("Assessment format", formats,
+                    index=formats.index(current_format) if current_format else None,
+                    placeholder="Unknown / not applicable", accept_new_options=True,
+                    key=f"{prefix}-{i}-format", help="One source per occurrence. Leave blank for independent practice.")
+                context["role"] = left.text_input("Role", s.get("role", ""), key=f"{prefix}-{i}-role")
+                context["date"] = right.text_input("Assessment date", s.get("date", ""),
+                    placeholder="YYYY-MM-DD", key=f"{prefix}-{i}-date")
+                context = {k: v.strip() for k, v in context.items() if v and v.strip()}
                 confidence = right.selectbox("Evidence confidence", CONFIDENCE,
                     index=CONFIDENCE.index(s.get("confidence", "Unknown")), key=f"{prefix}-{i}-conf")
                 reference = (evidence if first else st).text_input("Reference, book locator or interview evidence",
@@ -148,9 +168,9 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                                        key=f"{prefix}-{i}-checked")
                 if s and st.checkbox("Remove this source from the next revision", key=f"{prefix}-{i}-remove"):
                     continue
-                if origin or names or url or reference or reviewed:
+                if origin or names or url or reference or reviewed or context:
                     data["sources"].append(dict(origin=origin, confidence=confidence,
-                        reference=reference, url=url, companies=names, reviewed=reviewed))
+                        reference=reference, url=url, companies=names, reviewed=reviewed, **context))
         with st.expander("Verify reference · " + status(q)):
             st.caption("Changed answers reset to unverified. Only confirm after checking the reference yourself.")
             decision = st.selectbox("Manual verification", ["Automatic default", *VERIFICATION[1:]])
@@ -161,6 +181,7 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                 "unverified" if changed else status(q))
             if status(data) == "missing":
                 data["verification"] = "missing"
+        st.caption("Use Add another source for each new encounter. Review company evidence to enable company filtering.")
         more = st.form_submit_button("Add another source")
         if quick:
             save = actions.form_submit_button("Save question", type="primary", shortcut="Mod+Enter")
@@ -413,12 +434,28 @@ def main(bank: Bank) -> None:
         st.session_state.prep_question = qid
     if "workspace" not in st.session_state:
         st.session_state.workspace = "Practice" if Practice(bank.db).session() else "Library"
-    page = st.sidebar.radio("Workspace", ["Library", "Practice", "Analytics", "Study", "Interviews", "Add question", "Bulk import", "Historical recovery", "Taxonomy", "Data"],
-                            key="workspace")
+    areas = {"Dashboard": "Dashboard", "Library": "Question Bank", "Add question": "Add question",
+             "Practice": "Practice", "Interviews": "Mock interviews & preparation",
+             "Study": "Study", "Analytics": "Analytics", "Bulk import": "Bulk import",
+             "Historical recovery": "Historical recovery", "Taxonomy": "Taxonomy",
+             "Data": "Data & settings"}
+    page = st.sidebar.radio("Workspace", list(areas), format_func=areas.get, key="workspace")
     if page != "Practice":
         st.session_state.pop("draft_base", None)
     rows = bank.rows()
-    if page == "Interviews":
+    if page == "Dashboard":
+        latest = current(rows)
+        st.subheader("Your question bank")
+        for col, state in zip(st.columns(3), STATUS):
+            col.metric(state, sum(r["data"]["status"] == state for r in latest))
+        st.caption("Save every prompt once. Add sources for new encounters and prepare multiple responses on the same question.")
+        def go(target: str) -> None:
+            st.session_state.workspace = target
+        actions = st.container(horizontal=True)
+        for target in ("Add question", "Library", "Practice", "Interviews"):
+            name = "Resume session" if target == "Practice" and Practice(bank.db).session() else areas[target]
+            actions.button(name, on_click=go, args=(target,))
+    elif page == "Interviews":
         interviews(bank.db, current(rows))
     elif page == "Study":
         study_page(bank.db, current(rows))
@@ -441,15 +478,17 @@ def main(bank: Bank) -> None:
             reset("Edit cancelled.")
         edit(bank, st.session_state["baseline"], st.session_state["editing"])
     else:
+        st.subheader("Question Bank")
         query = st.text_input("Search", placeholder="Search questions, answers and evidence")
         filters = {}
         vocab = bank.vocabulary(rows)
         with st.sidebar.expander("Filters", expanded=True):
-            for k in ("status", "type", "topics", "tracks", "companies", "difficulty",
+            for k in ("status", "type", "topics", "assessment_format", "origin", "companies",
+                      "tracks", "answer_format", "difficulty",
                       "skills", "techniques", "subtopics", "stories", "priority"):
                 filters[k] = st.selectbox(label(k), vocab.names(k, True) if k in FIELDS else options(rows, k), index=None, placeholder="All")
         found = {r["id"]: r for r in current(rows) if matches(r["data"], query, filters)}
-        st.caption(f"{len(found)} questions")
+        st.caption("1 question" if len(found) == 1 else f"{len(found)} questions")
         if not found:
             st.info("No matches. Clear filters or choose Add question in the sidebar.")
             return
@@ -486,10 +525,8 @@ def main(bank: Bank) -> None:
             render(selected["data"]["prompt"])
             return
         if not pending and not historical_revision and selected["data"]["status"] == "Active":
-            if category(selected["data"]) or any(a["data"]["question"] == key
-                    for a in Preparation(bank.db).latest("answer").values()):
-                if controls.button("Mock this question", help="Five-minute written rehearsal with communication ratings."):
-                    launch(service, dict(mode="Mixed", question=key, revision=number), 5, 1)
+            if controls.button("Mock this question", help="Five-minute written rehearsal with communication ratings."):
+                launch(service, dict(mode="Mixed", question=key, revision=number), 5, 1)
         if controls.button("Prepare answer", disabled=historical_revision):
             st.session_state.prepare_next = key
             st.rerun()
