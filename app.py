@@ -570,6 +570,7 @@ def main(bank: Bank) -> None:
     page = st.sidebar.radio("Workspace", list(areas), format_func=areas.get, key="workspace")
     if page != "Practice":
         st.session_state.pop("draft_base", None)
+        st.session_state.pop("completed_review", None)
     rows = bank.rows()
     if page == "Dashboard":
         latest = current(rows)

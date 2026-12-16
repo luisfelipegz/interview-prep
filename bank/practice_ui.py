@@ -78,10 +78,53 @@ def countdown(item: dict, minutes: int) -> None:
         st.warning("Time target reached. Finish your response when ready.")
 
 
+LATEST = "Start new session with latest revision"
+
+
+def navigation(latest: bool, *, form: bool = False, completed: bool = False) -> str | None:
+    """Inside a review form every exit submits the currently entered fields."""
+    if not completed:
+        st.caption("Leaving saves this response and ends the queue. Only a selected recall rating updates FSRS.")
+    choice = None
+    with st.container(horizontal=True):
+        button = st.form_submit_button if form else st.button
+        if latest and button(LATEST, type="primary"):
+            choice = "Latest"
+        for label in ("Finish session", "Start new session", "Return to Practice setup"):
+            if button(label):
+                choice = "Finish"
+    return choice
+
+
+def completed_review(service: Practice, sid: str, rows: list[dict]) -> None:
+    st.subheader("Completed session")
+    latest = {r["id"]: r for r in rows if r["data"]["status"] == "Active"}
+    changed = list(dict.fromkeys(
+        a["question"] for a in service.attempts(sid)
+        if a["question"] in latest and latest[a["question"]]["revision"] > a["revision"]))
+    if changed:
+        st.info("An updated question is available. A fresh session uses its current answer and solution.")
+        key = st.selectbox("Updated question", changed,
+                           format_func=lambda k: latest[k]["data"]["title"] + " · " + k[:8])
+    choice = navigation(bool(changed), completed=True)
+    if choice:
+        if choice == "Latest":
+            service.start("Mixed", {}, 1, question=key)
+        st.session_state.pop("completed_review", None)
+        st.rerun()
+    report(service, sid)
+
+
 def practice(service: Practice, rows: list[dict], render: Callable) -> None:
     s = service.session()
-    st.subheader("Practice · timed" if s and s.get("minutes") else "Practice · untimed")
     if not s:
+        labels = service.session_labels()
+        previous = st.session_state.get("completed_review")
+        if previous in labels:
+            completed_review(service, previous, rows)
+            return
+        st.subheader("Practice setup")
+        st.caption("Start a new session using the latest active revisions.")
         st.caption("Only active questions are eligible. Mixed rotates due, new and other questions.")
         mode = st.selectbox("Mode", MODES)
         limit = st.number_input("Maximum questions", 1, 500, 5)
@@ -98,13 +141,26 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         if st.button("Start practice", type="primary"):
             service.start(mode, filters, limit, minutes=minutes or None)
             st.rerun()
-        labels = service.session_labels()
         if labels:
             sid = st.selectbox("Past sessions", list(labels), format_func=labels.get)
-            report(service, sid)
+            if st.button("Review completed session"):
+                st.session_state.completed_review = sid
+                st.rerun()
         return
 
+    st.session_state.pop("completed_review", None)
+    st.subheader("Practice · timed" if s.get("minutes") else "Practice · untimed")
     item = s["item"]
+    updated = next((r for r in rows if r["id"] == item["question"]
+                    and r["revision"] > item["revision"]), None)
+    latest = bool(updated and updated["data"]["status"] == "Active")
+    if updated:
+        st.info("This session uses an earlier revision. Restart with the latest revision to use the updated reference."
+                if latest else "A newer revision exists but is not active. Activate it in Question Bank to practice it.")
+    if item["submitted"]:
+        st.caption("Review pending · Your response is locked. Record the review or finish the session.")
+    else:
+        st.caption("Session in progress · Resume here or pause to save your draft.")
     mock = s["mode"] == "Mock"
     if s.get("minutes") and item["running"]:
         countdown(dict(item, seconds=item["seconds"] + s.get("elapsed", 0)), s["minutes"])
@@ -124,6 +180,10 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
 
     def send(action: str, **fields: object) -> None:
         service.act(s, action, **fields)
+        if action == "Rate" and service.session(s["id"])["done"]:
+            st.session_state.completed_review = s["id"]
+        if action in ("Finish", "Latest", "End"):
+            st.session_state.pop("draft_base", None)
         st.rerun()
 
     objective = "" if mock else grading_mode(q)
@@ -136,8 +196,11 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             st.info("Paused. Your draft is saved.")
             if st.button("Resume", key="resume"+key):
                 send("Resume")
-            if st.button("End session and discard unfinished draft", key="end"+key):
-                send("End")
+            discard = st.checkbox("Discard this unsaved response and end the remaining queue", key="discard"+key)
+            if latest and st.button(LATEST, disabled=not discard):
+                send("Latest", discard=True)
+            if st.button("End session and discard unfinished draft", key="end"+key, disabled=not discard):
+                send("End", discard=True)
             return
         previous = st.session_state.get("draft_base")
         if not previous or previous["item"]["id"] != key:
@@ -159,6 +222,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                 level = st.selectbox("Confidence before help (1 low to 5 high)", range(1, 6), index=None)
             else:
                 st.caption(f"Pre-hint confidence · {level or 'unavailable'}")
+            if latest:
+                discard = st.checkbox("I understand restarting discards this unfinished response and ends the queue.")
             actions = [("Submit", "Submit answer"), ("Hint", "Next hint"), ("Save", "Save draft"),
                        ("Pause", "Pause"), ("Skip", "Skip"), ("Unable", "Unable to solve"),
                        ("Reveal", "Reveal without attempt")]
@@ -170,6 +235,13 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                                 answer=answer, why=why, work=work)
                     del st.session_state.draft_base
                     st.rerun()
+            if latest and st.form_submit_button(LATEST):
+                if not discard:
+                    st.warning("Save your draft or confirm discarding this unfinished response before restarting.")
+                    return
+                service.act(st.session_state.draft_base, "Latest", discard=True)
+                del st.session_state.draft_base
+                st.rerun()
         return
     result = item.get("evaluation")
     verdict = result and result["verdict"]
@@ -197,6 +269,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         action = "Reveal ideal solution" if result and q.get("solution", "").strip() else "Compare with reference"
         if st.button(action, key="compare"+key):
             send("Compare")
+        if choice := navigation(latest):
+            send(choice)
         return
 
     left, right = st.columns(2)
@@ -212,8 +286,6 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
     with right:
         st.subheader("Reference")
         st.caption(f"Question revision {item['revision']}")
-        if any(r["id"] == item["question"] and r["revision"] > item["revision"] for r in rows):
-            st.info("This session uses an earlier revision. Start a new session to use the latest reference.")
         reference(q, render)
         if result and result["method"] == "numeric":
             st.caption(f"Absolute tolerance {result['absolute']} · Relative tolerance {result['relative']}")
@@ -227,6 +299,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         st.info("Assisted exposure. No grade or schedule change for a reveal without an attempt.")
         if st.button("Continue", key="continue"+key):
             send("Rate")
+        if choice := navigation(latest):
+            send(choice)
         return
     with st.form("rate"+key, enter_to_submit=False):
         st.caption("Self-assessed communication only. No technical grade or FSRS update." if mock else
@@ -261,10 +335,12 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                 score = st.selectbox("Rubric · " + dimension, range(1, 6), index=None)
                 if score is not None:
                     scores[dimension] = score
-        if st.form_submit_button("Record review" if result else "Record self-assessment", type="primary"):
+        record = st.form_submit_button("Record review" if result else "Record self-assessment", type="primary")
+        choice = navigation(latest, form=True)
+        if record or choice:
             if verdict and bool(grade) != bool(reason.strip()):
                 st.error("Select both a replacement grade and a reason, or leave both blank.")
                 return
-            send("Rate", grade=grade, notes=notes, reasoning=reasoning, override_reason=reason,
+            send(choice or "Rate", grade=grade, notes=notes, reasoning=reasoning, override_reason=reason,
                  confidence=confidence, errors=errors,
                  assisted=assisted, transfer=transfer, rating=rating, rubric=scores, feedback=feedback)

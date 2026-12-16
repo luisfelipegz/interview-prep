@@ -137,33 +137,39 @@ class Practice:
               *, question: str | None = None, revision: int | None = None, minutes: int | None = None) -> str:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            check(not self.session(), "Resume your open session.")
-            time = self.clock()
-            rows = [dict(id=k, revision=n, data=json.loads(d)) for k, n, d in self.db.execute(
-                "SELECT id,revision,data FROM revisions r WHERE revision=(SELECT max(revision) "
-                "FROM revisions WHERE id=r.id) ORDER BY id")]
-            attempts = self.attempts()
-            history = {a["question"]: a for a in attempts if a["kind"] != "Skip"}
-            if question:
-                rows = [r for r in rows if r["id"] == question]
-                check(revision is None or (rows and rows[0]["revision"] == revision),
-                      "Question changed. Review the latest revision first.")
-            if minutes is not None:
-                check(type(minutes) is int and 1 <= minutes <= 240, "Choose 1–240 minutes.")
-            if mode == "Mock":
-                check(type(minutes) is int and 1 <= minutes <= 240, "Choose a session duration.")
-                chosen = select_mock(rows, Preparation(self.db).latest("answer"), attempts,
-                                     filters, random.Random(seed))[:limit]
-            else:
-                chosen = select(rows, history, self.cards(), mode, filters, time, random.Random(seed))[:limit]
-            check(limit > 0 and chosen, "No matching active questions. Try another mode or filter.")
-            queue = [dict(**r.get("brief", {}), question=r["id"], revision=r["revision"], id=str(uuid4()),
-                          cohort="Repeat" if r["id"] in history else "First exposure") for r in chosen]
-            sid = str(uuid4())
-            state = dict(id=sid, mode=mode, minutes=minutes, filters=filters, started=time.isoformat(), queue=queue,
-                         position=0, item=self._begin(queue[0], time), done=False)
-            self.db.execute("INSERT INTO sessions VALUES(?,0,?)", (sid, json.dumps(state)))
-            return sid
+            return self._start(mode, filters, limit, seed, question, revision, minutes)
+
+    def _start(self, mode: str, filters: dict, limit: int, seed: int | None = None,
+               question: str | None = None, revision: int | None = None,
+               minutes: int | None = None) -> str:
+        """Select and pin revisions inside the caller's writer transaction."""
+        check(not self.session(), "Resume your open session.")
+        time = self.clock()
+        rows = [dict(id=k, revision=n, data=json.loads(d)) for k, n, d in self.db.execute(
+            "SELECT id,revision,data FROM revisions r WHERE revision=(SELECT max(revision) "
+            "FROM revisions WHERE id=r.id) ORDER BY id")]
+        attempts = self.attempts()
+        history = {a["question"]: a for a in attempts if a["kind"] != "Skip"}
+        if question:
+            rows = [r for r in rows if r["id"] == question]
+            check(revision is None or (rows and rows[0]["revision"] == revision),
+                  "Question changed. Review the latest revision first.")
+        if minutes is not None:
+            check(type(minutes) is int and 1 <= minutes <= 240, "Choose 1–240 minutes.")
+        if mode == "Mock":
+            check(type(minutes) is int and 1 <= minutes <= 240, "Choose a session duration.")
+            chosen = select_mock(rows, Preparation(self.db).latest("answer"), attempts,
+                                 filters, random.Random(seed))[:limit]
+        else:
+            chosen = select(rows, history, self.cards(), mode, filters, time, random.Random(seed))[:limit]
+        check(limit > 0 and chosen, "No matching active questions. Try another mode or filter.")
+        queue = [dict(**r.get("brief", {}), question=r["id"], revision=r["revision"], id=str(uuid4()),
+                      cohort="Repeat" if r["id"] in history else "First exposure") for r in chosen]
+        sid = str(uuid4())
+        state = dict(id=sid, mode=mode, minutes=minutes, filters=filters, started=time.isoformat(), queue=queue,
+                     position=0, item=self._begin(queue[0], time), done=False)
+        self.db.execute("INSERT INTO sessions VALUES(?,0,?)", (sid, json.dumps(state)))
+        return sid
 
     @staticmethod
     def _begin(ref: dict, time: datetime) -> dict:
@@ -200,9 +206,15 @@ class Practice:
                 raise ValueError("Session changed. Reload to continue.")
             time = self.clock()
             stamp = time.isoformat()
-            if action == "End":
-                check(not item["submitted"] and not item["running"], "Pause before ending.")
-                s.update(done=True, ended=stamp, item={"id": item["id"]})
+            if action in ("Finish", "Latest", "End"):
+                if item["submitted"]:
+                    check(action != "End", "Finish the submitted attempt first.")
+                    self._finish(s, time, ending=True, **fields)
+                else:
+                    check(action != "Finish" and fields.get("discard") is True,
+                          "Confirm discarding the unfinished response.")
+                    check(action == "Latest" or not item["running"], "Pause before ending.")
+                    s.update(done=True, ended=stamp, item={"id": item["id"]})
             elif action == "Resume":
                 check(not item["running"] and not item["submitted"], "Cannot resume.")
                 item["running"] = stamp
@@ -239,11 +251,15 @@ class Practice:
                         self._finish(s, time)
             self.db.execute("UPDATE sessions SET done=?,state=? WHERE id=?",
                             (s["done"], json.dumps(s), s["id"]))
+            if action == "Latest":
+                # If the question was archived, roll back both the finish and the review.
+                self._start("Mixed", {}, 1, question=item["question"])
 
     def _finish(self, s: dict, time: datetime, grade: str | None = None, confidence: int | None = None,
                 errors: tuple = (), assisted: bool = False, rating: str | None = None,
                 transfer: bool = False, rubric: dict | None = None, feedback: str = "",
-                override_reason: str = "", reasoning: str | None = None, notes: str = "") -> None:
+                override_reason: str = "", reasoning: str | None = None, notes: str = "",
+                ending: bool = False) -> None:
         item = s["item"]
         attempted = item["kind"] in ("Submit", "Unable")
         mock = s["mode"] == "Mock"
@@ -268,12 +284,13 @@ class Practice:
                       for k, v in rubric.items()), "Rubric dimensions must be rated 1–5.")
         if attempted:
             valid_grade = grade in (*GRADES, *RUBRIC_FIT, None) if open_response else grade in GRADES
-            if result and not verdict and grade is None:
+            if grade is None and (ending or (result and not verdict)):
                 valid_grade = True  # Abstentions may remain unscored.
             valid_level = confidence is None or (type(confidence) is int and confidence in range(1, 6))
             if mock:
                 valid_grade = grade in (*RUBRIC_FIT, None)
-            check(valid_grade and valid_level and (rating is None if mock else rating in RATINGS),
+            valid_rating = rating is None if mock else rating in RATINGS or (ending and rating is None)
+            check(valid_grade and valid_level and valid_rating,
                   "Check correctness, optional confidence and recall.")
             check(all(e in ERRORS for e in errors), "Invalid error category.")
         else:
@@ -305,7 +322,7 @@ class Practice:
         s["position"] += 1
         if s.get("minutes"):
             s["elapsed"] = s.get("elapsed", 0) + item["seconds"]
-        if s["position"] == len(s["queue"]) or (s.get("minutes") and s["elapsed"] >= 60 * s["minutes"]):
+        if ending or s["position"] == len(s["queue"]) or (s.get("minutes") and s["elapsed"] >= 60 * s["minutes"]):
             s.update(done=True, ended=time.isoformat())
         else:
             s["item"] = self._begin(s["queue"][s["position"]], time)

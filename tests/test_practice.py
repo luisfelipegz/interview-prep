@@ -291,3 +291,97 @@ class PracticeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.bank.restore(snapshot)
         self.assertEqual(self.p.session(), before)
+
+    def test_latest_finishes_once_and_preserves_prior_review(self) -> None:
+        from bank.analytics import read_history
+
+        sid = self.p.start("Mixed", {}, 1)
+        self.act("Submit", answer="Original response")
+        self.act("Compare")
+        self.act("Rate", rating="Good", grade="Strong", feedback="Prior feedback")
+        prior = self.p.attempts(sid)
+        card = self.p.cards()[self.key].to_dict()
+        second = self.p.start("Mixed", {}, 1)
+        self.act("Submit", answer="Next response")
+        self.act("Compare")
+        revised = dict(self.q, canonical="Updated reference", solution="Updated solution")
+        self.bank.save(revised, self.bank.rows()[0])
+        history = self.bank.export()
+        pending = self.p.session()
+        self.act("Latest", notes="Keep this note")
+        fresh = self.p.session()
+        self.assertNotEqual(fresh["id"], second)
+        self.assertEqual(fresh["item"]["revision"], 2)
+        self.assertEqual(self.p.question(fresh["item"]), revised)
+        self.assertFalse(fresh["item"]["revealed"])
+        self.assertEqual(fresh["item"]["answer"], "")
+        self.assertEqual(fresh["item"]["cohort"], "Repeat")
+        self.p.act(pending, "Latest")
+        self.assertEqual(self.p.session(), fresh)
+        self.assertEqual(self.bank.export(), history)
+        self.assertEqual(self.p.attempts(sid), prior)
+        event, = self.p.attempts(second)
+        self.assertEqual(event["notes"], "Keep this note")
+        self.assertEqual(event["answer"], "Next response")
+        self.assertEqual(self.p.question(event), self.q)
+        self.assertEqual(card, self.p.cards()[self.key].to_dict())
+        self.assertEqual(len(read_history(self.bank.db)[0]), 2)
+        self.bank.restore(self.bank.backup())
+        self.assertEqual(self.p.session(), fresh)
+
+    def test_finish_before_comparison_keeps_unrated_answer(self) -> None:
+        self.bank.save(example("Another synthetic prompt"))
+        sid = self.p.start("Mixed", {}, 2)
+        self.act("Submit", answer="Preserved")
+        self.act("Finish")
+        self.assertIsNone(self.p.session())
+        self.assertIn(sid, self.p.completed())
+        attempt, = self.p.attempts()
+        self.assertEqual(attempt["answer"], "Preserved")
+        self.assertFalse(attempt["revealed"])
+        self.assertIsNone(attempt["grade"])
+        self.assertFalse(self.p.cards())
+
+    def test_restart_cancel_and_rollback(self) -> None:
+        self.p.start("Mixed", {}, 1)
+        self.act("Save", answer="Unfinished draft")
+        pending = self.p.session()
+        with self.assertRaisesRegex(ValueError, "Confirm"):
+            self.act("Latest")
+        self.assertEqual(self.p.session(), pending)
+        self.bank.save(dict(self.q, status="Archived"), self.bank.rows()[0])
+        self.act("Submit", answer="Synthetic")
+        self.act("Compare")
+        pending = self.p.session()
+        with self.assertRaisesRegex(ValueError, "No matching active"):
+            self.act("Latest", grade="Strong", rating="Hard")
+        self.assertEqual(self.p.session(), pending)
+        self.assertFalse(self.p.attempts())
+        self.assertFalse(self.p.cards())
+
+    def test_completed_navigation_and_latest(self) -> None:
+        self.p.start("Mixed", {}, 1)
+        self.act("Submit", answer="Synthetic")
+        self.act("Compare")
+        self.act("Rate", grade="Strong", rating="Good")
+        self.bank.save(dict(self.q, solution="New reference"), self.bank.rows()[0])
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+            app = AppTest.from_file("../app.py", default_timeout=10).run()
+            app.radio[0].set_value("Practice").run()
+
+            def press(label: str) -> None:
+                next(b for b in app.button if b.label == label).click().run()
+                self.assertFalse(app.error)
+                self.assertFalse(app.exception)
+
+            for exit_label in ("Finish session", "Start new session", "Return to Practice setup"):
+                self.assertNotIn("Session summary", [w.value for w in app.subheader])
+                press("Review completed session")
+                self.assertIn("Session summary", [w.value for w in app.subheader])
+                press(exit_label)
+                self.assertIsNone(self.p.session())
+                self.assertIn("Practice setup", [w.value for w in app.subheader])
+            press("Review completed session")
+            press("Start new session with latest revision")
+            self.assertEqual(self.p.session()["item"]["revision"], 2)
+            self.assertEqual(len(self.p.attempts()), 1)
