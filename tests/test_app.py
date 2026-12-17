@@ -51,6 +51,30 @@ class Interface(unittest.TestCase):
         self.assertFalse(next(b for b in app.button if b.label == "Apply category change").disabled)
         self.assertFalse(app.exception)
 
+    def test_local_calendar_preference_and_markdown_title(self) -> None:
+        from bank.storage import data_home, timezone_preference
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        home = data_home()
+        app = self.app
+        visit(app, "Data")
+        next(s for s in app.selectbox if s.label == "Time zone").select("America/Chicago").run()
+        self.assertEqual(timezone_preference(home), "America/Chicago")
+        with self.assertRaises(ValueError):
+            timezone_preference(home, "../invalid")
+        bank = Bank(home)
+        self.addCleanup(bank.db.close)
+        raw = "## Synthetic heading\n\n$x^2$"
+        bank.save(dict(example(raw), title="## Synthetic heading"))
+        original = bank.export()
+        app = AppTest.from_file("../app.py", default_timeout=10).run()
+        self.assertEqual(app.session_state["study_zone"], "America/Chicago")
+        visit(app, "Library")
+        self.assertEqual(app.markdown[0].value, raw)
+        self.assertFalse(any("Synthetic heading" in t.value for t in app.text))
+        self.assertEqual(bank.export(), original)
+
     def test_workflow(self) -> None:
         app = self.app
         visit(app, "Add question")

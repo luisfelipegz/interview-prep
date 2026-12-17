@@ -4,6 +4,7 @@ import sqlite3
 from datetime import date, timedelta
 import streamlit as st
 from bank.analytics import read_history
+from bank.ui import zone
 from bank.model import check
 from bank.practice import Practice, utc
 from bank.study import recommend, generate, compare, labels
@@ -136,7 +137,7 @@ def activities(
         )
         concept = st.text_input("Concept or skill", old.get("concept", ""))
         when = st.date_input(
-            "Study date (UTC)",
+            "Study date",
             date.fromisoformat(old["day"]) if old else day,
             max_value=day,
         )
@@ -247,13 +248,13 @@ def planner(
     today: date,
     defaults: dict,
 ) -> None:
-    start = st.date_input("Plan date (UTC)", today)
+    start = st.date_input("Plan date", today)
     key = start.isoformat()
     plan = plans.get(key, {})
     with st.expander("Time and priorities", expanded=not plan):
         settings, days = settings_form(plan.get("settings", defaults), questions, start, plans)
     if days:
-        due = {k: c.due for k, c in service.cards().items()}
+        due = {k: c.due.astimezone(zone()) for k, c in service.cards().items()}
         updates = generate(
             start,
             days,
@@ -278,7 +279,7 @@ def planner(
         f"{sum(t['done'] for t in tasks)}/{len(tasks)} complete · {total}/{settings['minutes']} minutes"
     )
     st.caption(
-        "Review includes cards due by UTC day end. Transfer means an unseen candidate. Confirm actual variations yourself. Timers are advisory."
+        "Review includes cards due by local day end. Transfer means an unseen candidate. Confirm actual variations yourself. Timers are advisory."
     )
     if not tasks:
         st.info(
@@ -363,13 +364,13 @@ def study_page(db: sqlite3.Connection, current: list[dict]) -> None:
         return library(store, questions, areas)
     if section == "Prerequisites":
         return graph(store, edges, areas)
-    day = utc().date()
+    day = utc().astimezone(zone()).date()
     resources = store.items("resource")
     plans = store.items("plan")
     settings = plans.get(str(day), next(reversed(plans.values()), {})).get(
         "settings", DEFAULT
     )
-    rows, invalid = read_history(db, include_reveals=True)
+    rows, invalid = read_history(db, include_reveals=True, calendar=zone())
     if invalid:
         st.warning(f"{invalid} unusable history records excluded.")
     if section == "Activity history":
@@ -378,10 +379,11 @@ def study_page(db: sqlite3.Connection, current: list[dict]) -> None:
         return planner(
             store, Practice(db), plans, questions, resources, edges, rows, day, settings
         )
-    st.caption(
-        "Self-assessed history · supported priorities require five distinct scores and two misses. Gap types are hypotheses. Set goals in Study plan."
-    )
-    ranked = recommend(rows, resources, edges, settings, day)
+    source = st.selectbox("Grades to consider", ["self", "objective"],
+                          index=int(bool(rows and rows[-1].source == "objective")),
+                          format_func=lambda v: "Self-assessed" if v == "self" else "Automatic")
+    ranked = recommend(rows, resources, edges, settings, day, source)
+    st.caption("Supported priorities require five distinct scores and two misses. Exploratory observations are not priorities.")
     if not ranked:
         st.info(
             "No current signals. Try unseen practice or schedule reading from your library."
@@ -395,10 +397,19 @@ def study_page(db: sqlite3.Connection, current: list[dict]) -> None:
     query = st.text_input("Find an area or gap").casefold().strip()
     matches = [r for r in ranked if query in (r["area"] + " " + r["gap"]).casefold()]
     page = st.number_input("Results page", 1, (len(matches) + 19) // 20, 1) if len(matches) > 20 else 1
-    for r in matches[20 * (page - 1) : 20 * page]:
+    for index, r in enumerate(matches[20 * (page - 1) : 20 * page]):
         # Expander labels parse Markdown images. Keep imported labels in plain text.
         st.text(r["area"])
-        st.text(r["action"])
+        if r["evidence"]:
+            st.text(r["action"])
+            st.text(r["reason"].split(" · ")[0])
+            key = unseen.get(r["area"].casefold()) or next(
+                (k for k in r["questions"] if questions[k]["status"] == "Active"), None)
+            if key and not Practice(db).session() and st.button(
+                    "Practice this area", key=f"area-{index}-{key}"):
+                Practice(db).start("Mixed", {}, 1, question=key)
+                st.session_state.open_practice = True
+                st.rerun()
         with st.expander(
             ("Supported" if r["evidence"] else "Exploratory")
             + f" · {r['field']} · {r['gap']}"

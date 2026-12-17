@@ -1,6 +1,7 @@
 """Private Streamlit dashboard. No response payloads or longitudinal data in shared caches."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
+from bank.ui import zone
 
 import streamlit as st
 from bank.store import Bank
@@ -63,9 +64,9 @@ def trends(rows: list, end: date, start: date) -> None:
         table.append(record)
         chart.append(point)
     st.caption(
-        "UTC periods with attempts only. Rolling windows end on the last observed day in each period, clipped to the selected range. Errors use the latest attempt per question."
+        "Local periods with attempts only. Rolling windows end on the last observed day in each period, clipped to the selected range. Errors use the latest attempt per question."
     )
-    if table:
+    if len(table) > 1 and len({r.key for r in rows}) >= MIN_N:
         st.bar_chart(
             [
                 {"Period": r["Period"], "Distinct questions": r["Questions"]}
@@ -75,7 +76,7 @@ def trends(rows: list, end: date, start: date) -> None:
             y="Distinct questions",
             height=170,
         )
-    if any(
+    if len(chart) > 1 and any(
         any(v is not None for k, v in point.items() if k != "Period") for point in chart
     ):
         st.line_chart(
@@ -122,10 +123,10 @@ def trends(rows: list, end: date, start: date) -> None:
 
 
 def dashboard(bank: Bank, current: list[dict]) -> None:
-    now = datetime.now(timezone.utc)
-    all_rows, invalid = read_history(bank.db)
+    now = datetime.now(zone())
+    all_rows, invalid = read_history(bank.db, calendar=zone())
     st.subheader("Performance")
-    st.caption("Compare like with like. Select automatic or self-assessed grades for the dates below (UTC).")
+    st.caption(f"Study days in {zone().key} · Automatic and self-assessed grades are shown separately.")
     start_default = (
         min(all_rows[0].time.date(), now.date())
         if all_rows
@@ -179,15 +180,19 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
     cols[0].metric("Attempts", m["attempts"])
     cols[1].metric("Unique questions", m["unique"])
     cols[2].metric("Practice time", duration(m["seconds"]))
-    cols[3].metric("Median solve", duration(m["median"]))
-    st.caption(
-        f"Time recorded on {m['timed']}/{m['attempts']} attempts · {m['solves']} distinct correct solves with recorded duration · "
-        f"{m['missing']} unscored technical attempts · {m['partial']} partial results. Skips and reveal-only study excluded."
-    )
-    if m["unknown_help"] or m["missing_confidence"]:
+    cols[3].metric("Study days", len({r.time.date() for r in rows}))
+    due = workload(bank.db, current, now, filters)
+    st.caption(f"{due['overdue']} due now · {due['today']} due later today")
+    with st.expander("Timing and scoring details"):
+        st.caption("Median solve time · " + duration(m["median"]))
         st.caption(
-            f"Scored attempts missing help status · {m['unknown_help']} · missing confidence · {m['missing_confidence']}"
+            f"Time recorded on {m['timed']}/{m['attempts']} attempts · {m['solves']} distinct correct solves with recorded duration · "
+            f"{m['missing']} unscored technical attempts · {m['partial']} partial results. Skips and reveal-only study excluded."
         )
+        if m["unknown_help"] or m["missing_confidence"]:
+            st.caption(
+                f"Scored attempts missing help status · {m['unknown_help']} · missing confidence · {m['missing_confidence']}"
+            )
     if rows and m["unique"] < MIN_N:
         st.warning(
             "Limited evidence. Fewer than five distinct questions. Use counts for now."
@@ -223,108 +228,110 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
             )
         else:
             st.caption("No scored confidence pairs.")
-    st.markdown("#### Scheduled reviews")
-    st.caption(
-        "Active questions only. Uses current question filters and the live schedule, independent of dates, mode, exposure, assistance and grading."
-    )
-    due = workload(bank.db, current, now, filters)
-    for col, (k, name) in zip(
-        st.columns(5),
-        [
-            ("overdue", "Due now"),
-            ("today", "Later today"),
-            ("next7", "Next 7 days"),
-            ("days8to30", "Days 8–30"),
-            ("later", "Later"),
-        ],
-    ):
-        col.metric(name, due[k])
+    with st.expander("Review schedule"):
+        st.caption("Active questions by due date")
+        st.caption(
+            "Active questions only. Uses current question filters and the live schedule, independent of dates, mode, exposure, assistance and grading."
+        )
+        for col, (k, name) in zip(
+            st.columns(5),
+            [
+                ("overdue", "Due now"),
+                ("today", "Later today"),
+                ("next7", "Next 7 days"),
+                ("days8to30", "Days 8–30"),
+                ("later", "Later"),
+            ],
+        ):
+            col.metric(name, due[k])
     if not rows:
         return
-    areas, progress, open_tab = st.tabs(["Weaknesses", "Trends", "Behavioral & HR"])
-    with areas:
-        target = st.text_input("Prioritize an upcoming interview target (optional)")
-        ranked = priorities(rows, end, target.strip())
-        st.caption(
-            "At least five distinct scored questions and two misses per area. Latest non-transfer score per question. Priority points are sorting aids, not mastery scores."
-        )
-        if ranked:
-            st.dataframe(
-                [{k: v for k, v in row.items() if k != "Questions"} for row in ranked],
-                hide_index=True,
+    sparse = m["unique"] < MIN_N
+    with st.expander("Details by category and date") if sparse else st.container():
+        areas, progress, open_tab = st.tabs(["Weaknesses", "Trends", "Behavioral & HR"])
+        with areas:
+            target = st.text_input("Prioritize an upcoming interview target (optional)")
+            ranked = priorities(rows, end, target.strip())
+            st.caption(
+                "At least five distinct scored questions and two misses per area. Latest non-transfer score per question. Priority points are sorting aids, not mastery scores."
             )
-            index = st.selectbox(
-                "Inspect supporting questions",
-                range(len(ranked)),
-                format_func=lambda i: (
-                    ranked[i]["Dimension"] + " · " + ranked[i]["Area"]
-                ),
+            if ranked:
+                st.dataframe(
+                    [{k: v for k, v in row.items() if k != "Questions"} for row in ranked],
+                    hide_index=True,
+                )
+                index = st.selectbox(
+                    "Inspect supporting questions",
+                    range(len(ranked)),
+                    format_func=lambda i: (
+                        ranked[i]["Dimension"] + " · " + ranked[i]["Area"]
+                    ),
+                )
+                for text in ranked[index]["Questions"]:
+                    st.text(text)
+            else:
+                st.info("Insufficient evidence to rank weaknesses in this selection.")
+            with st.expander("Ranking formula"):
+                st.write(
+                    "100 × lower Wilson bound of miss rate × (0.5 + 0.5 × mean recency) × mean difficulty factor × mean priority factor × (1 + 0.25 × recurring share + 0.25 × delayed miss share) × target factor. Miss weights halve every 30 days. Easy/Hard factors are 1.2/0.8, High/Low priority 1.25/0.8, target match 1.25. Defaults are 1. Recurrence needs the same error on at least two distinct misses."
+                )
+            field = st.selectbox(
+                "Explore performance by", DIMENSIONS, format_func=FACETS.get
             )
-            for text in ranked[index]["Questions"]:
-                st.text(text)
-        else:
-            st.info("Insufficient evidence to rank weaknesses in this selection.")
-        with st.expander("Ranking formula"):
-            st.write(
-                "100 × lower Wilson bound of miss rate × (0.5 + 0.5 × mean recency) × mean difficulty factor × mean priority factor × (1 + 0.25 × recurring share + 0.25 × delayed miss share) × target factor. Miss weights halve every 30 days. Easy/Hard factors are 1.2/0.8, High/Low priority 1.25/0.8, target match 1.25. Defaults are 1. Recurrence needs the same error on at least two distinct misses."
-            )
-        field = st.selectbox(
-            "Explore performance by", DIMENSIONS, format_func=FACETS.get
-        )
-        st.dataframe(
-            [
-                {
-                    "Area": name,
-                    "Attempts": len(group),
-                    "Correct / scored": describe_rate(rate(group)),
-                    "Questions": len({r.key for r in group}),
-                }
-                for name, group in breakdown(rows, field).items()
-            ],
-            hide_index=True,
-        )
-        st.markdown("#### Error patterns")
-        st.caption(
-            "Distinct questions with this error on their latest attempt. Multiple categories may apply. Errors are self-reported."
-        )
-        if m["errors"]:
             st.dataframe(
                 [
                     {
-                        "Error": e,
-                        "Questions": f"{n}/{m['unique']}",
-                        "Recurs": n >= 2,
-                        "Practice focus": SUPPORT.get(e, "Guided practice"),
+                        "Area": name,
+                        "Attempts": len(group),
+                        "Correct / scored": describe_rate(rate(group)),
+                        "Questions": len({r.key for r in group}),
                     }
-                    for e, n in m["errors"].most_common()
+                    for name, group in breakdown(rows, field).items()
                 ],
                 hide_index=True,
             )
-        else:
-            st.caption("No errors recorded.")
-    with progress:
-        trends(rows, end, start)
-    with open_tab:
-        st.caption(
-            "Includes research, experience and mock interviews. Self-rated dimensions only. Latest available rating per question per dimension. No binary accuracy for open responses."
-        )
-        rubrics = rubric_summary(rows)
-        st.write(
-            f"{sum(r.rubric is not None for r in rows)} open responses · {sum(bool(r.rubric) for r in rows)} with rubric ratings"
-        )
-        if rubrics:
-            st.dataframe(rubrics, hide_index=True)
-            for result in rubrics:
-                if result["Questions"] >= MIN_N and result["Rated 1–2"] >= 2:
-                    dimension = result["Dimension"]
-                    st.text(
-                        f"Communication rehearsal · {dimension} · {result['Rated 1–2']}/{result['Questions']} low ratings"
-                    )
-                    latest_scores = {
-                        r.key: r for r in rows if r.rubric and dimension in r.rubric
-                    }
-                    for r in latest_scores.values():
-                        if r.rubric[dimension] <= 2:
-                            st.text(f"{r.key[:8]} · {r.q['title']}")
-        else:
-            st.info("No dimension scores recorded. Earlier responses are left unrated.")
+            st.markdown("#### Error patterns")
+            st.caption(
+                "Distinct questions with this error on their latest attempt. Multiple categories may apply. Errors are self-reported."
+            )
+            if m["errors"]:
+                st.dataframe(
+                    [
+                        {
+                            "Error": e,
+                            "Questions": f"{n}/{m['unique']}",
+                            "Recurs": n >= 2,
+                            "Practice focus": SUPPORT.get(e, "Guided practice"),
+                        }
+                        for e, n in m["errors"].most_common()
+                    ],
+                    hide_index=True,
+                )
+            else:
+                st.caption("No errors recorded.")
+        with progress:
+            trends(rows, end, start)
+        with open_tab:
+            st.caption(
+                "Includes research, experience and mock interviews. Self-rated dimensions only. Latest available rating per question per dimension. No binary accuracy for open responses."
+            )
+            rubrics = rubric_summary(rows)
+            st.write(
+                f"{sum(r.rubric is not None for r in rows)} open responses · {sum(bool(r.rubric) for r in rows)} with rubric ratings"
+            )
+            if rubrics:
+                st.dataframe(rubrics, hide_index=True)
+                for result in rubrics:
+                    if result["Questions"] >= MIN_N and result["Rated 1–2"] >= 2:
+                        dimension = result["Dimension"]
+                        st.text(
+                            f"Communication rehearsal · {dimension} · {result['Rated 1–2']}/{result['Questions']} low ratings"
+                        )
+                        latest_scores = {
+                            r.key: r for r in rows if r.rubric and dimension in r.rubric
+                        }
+                        for r in latest_scores.values():
+                            if r.rubric[dimension] <= 2:
+                                st.text(f"{r.key[:8]} · {r.q['title']}")
+            else:
+                st.info("No dimension scores recorded. Earlier responses are left unrated.")

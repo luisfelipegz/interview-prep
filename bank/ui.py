@@ -1,5 +1,12 @@
 """Shared presentation. Only static styles and fixed navigation labels use HTML."""
+import os
 import re
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+from zoneinfo import ZoneInfo, available_timezones
+
+from bank.storage import timezone_preference
 from collections.abc import Callable
 
 import streamlit as st
@@ -20,6 +27,7 @@ STYLE = """
   background: #005a50; color: white}
 .stMain p, .stMain textarea {line-height: 1.62}
 .stMain textarea {font-size: 1rem}
+.stMain .katex-display, .stMain [data-testid="stMarkdownContainer"] p:has(.katex) {max-width:100%; overflow-x:auto}
 .stMain .katex-display {overflow-x: auto; padding: .45rem 0}
 .stMain [data-testid="stText"] {overflow-wrap: anywhere; font-family: inherit}
 [data-testid="stMetric"] {background: color-mix(in srgb, currentColor 6%, transparent);
@@ -103,9 +111,62 @@ def results(found: dict, saved: str | None) -> str:
                 st.caption(f"{offset+1}–{min(offset+PAGE, len(keys))} of {len(keys)}")
         for key in keys[offset:offset+PAGE]:
             q = found[key]["data"]
-            text = plain(q["title"][:80] or q["prompt"][:80])
+            text = plain(display_title(q)[:80] or q["prompt"][:80])
             chosen = selected == key
             st.button(text + " · " + plain(q["type"]), key=("picked" if chosen else "pick")+key,
                       type="tertiary", icon=":material/check_circle:" if chosen else ":material/article:",
                       width="stretch", on_click=state.update, args=({"library_question": key},))
     return selected
+
+
+def zone() -> ZoneInfo:
+    return ZoneInfo(st.session_state.get("study_zone", "UTC"))
+
+
+def calendar_zone(root: Path, settings: bool) -> None:
+    """Only accept known IANA keys. Never infer a zone from a fixed UTC offset."""
+    names = zones()
+    system = str(Path("/etc/localtime").resolve()).partition("zoneinfo/")[2]
+    detected = next((z for z in (st.context.timezone, os.getenv("TZ"), system) if z in names), "UTC")
+    saved = timezone_preference(root)
+    chosen = saved if saved in names else ""
+    if settings:
+        st.subheader("Study calendar")
+        value = st.selectbox("Time zone", ["", *names], index=names.index(chosen)+1 if chosen else 0,
+                             format_func=lambda z: z or f"Automatic · {detected}")
+        if value != chosen:
+            chosen = timezone_preference(root, value)
+        st.caption("Days start at local midnight. Changing zones leaves your review intervals and saved dates intact.")
+    st.session_state.study_zone = chosen or detected
+
+
+@lru_cache(maxsize=1)
+def zones() -> list[str]:
+    return sorted(available_timezones())
+
+
+def local_stamp(value: str) -> str:
+    try:
+        instant = datetime.fromisoformat(value)
+        if instant.tzinfo:
+            return instant.astimezone(zone()).strftime("%Y-%m-%d %H:%M %Z")
+    except (ValueError, OverflowError):
+        pass
+    return value
+
+
+def display_title(q: dict) -> str:
+    return re.sub(r"^#{1,6}\s+", "", q["title"].strip()).strip()
+
+
+def prompt(q: dict) -> None:
+    first = q["prompt"].lstrip().split("\n", 1)[0].strip()
+    title = display_title(q)
+    if title and title != re.sub(r"^#{1,6}\s+", "", first).strip():
+        st.text(title)
+    render(q["prompt"])
+
+
+def render(value: str) -> None:
+    """Display local study material without enabling Markdown images or raw HTML."""
+    st.markdown(value.replace("![", "!\u2063["), unsafe_allow_html=False)

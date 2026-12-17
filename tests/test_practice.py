@@ -39,6 +39,23 @@ class PracticeTests(unittest.TestCase):
             kwargs.setdefault("pre_confidence", 4)
         self.p.act(self.p.session(), action, **kwargs)
 
+    def test_explicit_unscheduled_review_and_protected_cards(self) -> None:
+        for rating in ("Keep unscheduled", "Good", "Keep unscheduled"):
+            self.p.start("Mixed", {}, 1)
+            self.act("Submit", answer="Synthetic")
+            self.act("Compare")
+            if rating == "Keep unscheduled" and self.p.cards():
+                with self.assertRaisesRegex(ValueError, "already has a schedule"):
+                    self.act("Rate", grade="Strong", rating=rating)
+                self.assertEqual(len(self.p.attempts()), 2)
+                self.assertEqual(self.bank.db.execute("SELECT count(*) FROM reviews").fetchone()[0], 1)
+                return
+            self.act("Rate", grade="Strong", rating=rating)
+            if rating == "Keep unscheduled":
+                self.assertFalse(self.p.cards())
+                self.assertIsNone(self.p.attempts()[0]["rating"])
+        self.fail("An existing schedule must be protected")
+
     def test_filtering_and_interleave(self) -> None:
         self.bank.save(dict(example("Other"), topics=["Biology"]))
         self.bank.save(dict(example("Third"), topics=["Biology"]))

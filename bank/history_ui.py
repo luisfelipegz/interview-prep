@@ -11,7 +11,7 @@ from bank.ingest import review_matches
 from bank.model import check
 from bank.store import Bank, current
 from bank.storage import save_export
-from bank.ui import steps
+from bank.ui import steps, local_stamp, render
 
 
 def describe(doc: dict) -> str:
@@ -236,11 +236,11 @@ def batch_review(queue: Reviews, key: str, rows: list, editor: Callable) -> None
         )
         item = items[i]
         with st.container(border=True, key="question"):
-            st.text(item["data"]["prompt"])
+            render(item["data"]["prompt"])
             for field, title in (("canonical", "Answer"), ("solution", "Explanation")):
                 if item["data"].get(field):
                     st.caption(title + " · check before accepting")
-                    st.text(item["data"][field])
+                    render(item["data"][field])
         with st.expander("All fields and original evidence"):
             st.json(item["data"], expanded=False)
             st.json(item["evidence"], expanded=False)
@@ -327,13 +327,13 @@ def historical(bank: Bank, rows: list, editor: Callable) -> None:
     if "history_batch" in state:
         batch_review(queue, state.history_batch, rows, editor)
         return
-    audits = queue.batches(True)
+    audits = {k: local_stamp(v) for k, v in queue.batches(True).items()}
     if audits:
         with st.expander("Completed recovery reports"):
             key = st.selectbox(
                 "Audit reports",
                 list(audits),
-                format_func=lambda k: audits[k][:19] + " · " + k[:8],
+                format_func=lambda k: audits[k] + " · " + k[:8],
             )
             report = queue.audit(key)
             st.write(report["totals"])
@@ -341,12 +341,12 @@ def historical(bank: Bank, rows: list, editor: Callable) -> None:
             if st.button("Save private audit"):
                 saved = save_export(bank.folder, "history-audit", json.dumps(report, indent=2).encode())
                 st.success("Saved in private exports · " + saved.name)
-    open_batches = queue.batches()
+    open_batches = {k: local_stamp(v) for k, v in queue.batches().items()}
     if open_batches:
         key = st.selectbox(
             "Saved reviews",
             list(open_batches),
-            format_func=lambda k: open_batches[k][:19] + " · " + k[:8],
+            format_func=lambda k: open_batches[k] + " · " + k[:8],
         )
         if st.button("Resume review"):
             state.history_batch = key

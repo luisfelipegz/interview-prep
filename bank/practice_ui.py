@@ -5,6 +5,7 @@ from typing import Callable
 import streamlit as st
 
 from bank.drafts import autosave
+from bank.ui import local_stamp, render as display_content
 from bank.grading import mode as grading_mode, REASONING
 from bank.model import facet, status, behavioral, RUBRIC_DIMENSIONS, RUBRIC_FIT
 from bank.practice import ERRORS, GRADES, MODES, RATINGS, Practice, hints
@@ -14,7 +15,7 @@ FILTERS = dict(assessment_format="Assessment format", origin="Source origin",
                companies="Reviewed company", type="Question type", difficulty="Difficulty")
 
 
-def reference(q: dict, render: Callable) -> None:
+def reference(q: dict, render: Callable, *, include_key: bool = True) -> None:
     state = status(q)
     if state == "missing":
         st.info("No saved reference material on this revision.")
@@ -22,11 +23,11 @@ def reference(q: dict, render: Callable) -> None:
         st.warning("Reference · UNVERIFIED")
     else:
         st.caption("Reference · " + state + " by user")
-    for key, title in [("canonical", "Reference answer"), ("solution", "Ideal solution"),
+    for key, title in [("canonical", "Final reference answer"), ("solution", "Ideal solution"),
                        ("answer_notes", "Sample response"), ("rubric", "Evaluation rubric"),
                        ("alternatives", "Other approaches"), ("mistakes", "Common mistakes"),
                        ("citations", "References")]:
-        if q.get(key):
+        if q.get(key) and (include_key or key != "canonical"):
             st.caption(title)
             render(q[key])
 
@@ -59,12 +60,26 @@ def report(service: Practice, sid: str) -> None:
                     st.text("Reasoning · " + a["reasoning_grade"] + " (self-assessed)")
                 if a.get("override_reason"):
                     st.text("Override · " + a["override_reason"])
+    attempts = [a for a in records if a["kind"] != "Skip"]
+    if attempts:
+        with st.expander("Review answers and saved solutions"):
+            times = [f"{i+1} · " + local_stamp(a["ended"]) for i, a in enumerate(attempts)]
+            n = st.selectbox("Attempt", range(len(attempts)), format_func=times.__getitem__)
+            attempt = attempts[n]
+            pinned = service.question(attempt)
+            display_content(pinned["prompt"])
+            for field, label in (("answer", "Submitted answer"), ("why", "Reasoning"), ("work", "Scratch work")):
+                if attempt.get(field):
+                    st.caption(label)
+                    display_content(attempt[field])
+            st.caption(f"Saved reference · revision {attempt['revision']}")
+            reference(pinned, display_content)
     if result["topics"]:
         st.text("Topics to revisit · " + ", ".join(f"{k} ({n})" for k, n in result["topics"].items()))
     if result["due"]:
-        st.caption("Next scheduled reviews across your bank · UTC")
+        st.caption("Next scheduled reviews · local time")
         for date in result["due"][:5]:
-            st.text(date[:16].replace("T", " "))
+            st.text(local_stamp(date))
 
 
 @st.fragment(run_every=1)
@@ -116,7 +131,7 @@ def completed_review(service: Practice, sid: str, rows: list[dict]) -> None:
 def practice(service: Practice, rows: list[dict], render: Callable) -> None:
     s = service.session()
     if not s:
-        labels = service.session_labels()
+        labels = service.session_labels(local_stamp)
         previous = st.session_state.get("completed_review")
         if previous in labels:
             completed_review(service, previous, rows)
@@ -262,7 +277,11 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             st.caption("Compared against an unverified key. Check the reference before accepting the result.")
         if result["method"] != "choices":
             st.caption("Only the final answer is checked. Review your reasoning against the solution.")
-    if not item["revealed"]:
+    split = item["kind"] != "Reveal" and bool(
+        item["why"].strip() or item["work"].strip() or len(item["answer"]) > 160
+    )
+    compact = bool(result and not split)
+    if not item["revealed"] or compact:
         if result:
             given, expected = st.columns(2)
             with given:
@@ -274,6 +293,7 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                     render(q["canonical"])
         else:
             st.success("Response saved and locked.")
+    if not item["revealed"]:
         action = "Reveal ideal solution" if result and q.get("solution", "").strip() else "Compare with reference"
         if not verdict:
             if st.button(action, key="compare"+key):
@@ -283,21 +303,23 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             return
 
     else:
-        comparison = st.container(key="comparison")
-        left, right = comparison.columns(2)
-        with left.container(border=True):
-            st.subheader("Your response")
-            for field in ("answer", "why", "work"):
-                if item[field]:
-                    if objective:
-                        st.caption({"answer": "Final answer", "why": "My reasoning", "work": "Scratch work"}[field])
-                    render(item[field])
-            st.caption(f"Pre-help confidence {item.get('pre_confidence') or 'unavailable'} · "
-                       f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
+        left, right = (st.container(key="comparison").columns(2) if split else (st.container(), st.container()))
+        if not compact and item["kind"] != "Reveal":
+            with left.container(border=True):
+                st.subheader("Your response")
+                for field in ("answer", "why", "work"):
+                    if item[field]:
+                        if objective:
+                            st.caption({"answer": "Final answer", "why": "My reasoning", "work": "Scratch work"}[field])
+                        render(item[field])
+                st.caption(f"Pre-help confidence {item.get('pre_confidence') or 'unavailable'} · "
+                           f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
         with right.container(border=True):
             st.subheader("Saved reference")
             st.caption(f"Question revision {item['revision']}")
-            reference(q, render)
+            reference(q, render, include_key=not compact)
+            if not any(q.get(k, "").strip() for k in ("solution", "answer_notes", "rubric")):
+                st.caption("No ideal solution was saved for this revision.")
             if result and result["method"] == "numeric":
                 st.caption(f"Absolute tolerance {result['absolute']} · Relative tolerance {result['relative']}")
             if mock and (prepared := service.prepared(item)):
@@ -331,8 +353,17 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         else:
             grade = st.selectbox("Self-rated correctness", GRADES, index=None,
                                  placeholder="Leave unscored" if result else "Choose a grade")
-        rating = None if mock else st.selectbox("FSRS recall", RATINGS, index=None,
-                              help="Again = forgot, Hard = effortful, Good = recalled, Easy = effortless.")
+        rating = None
+        if not mock:
+            scheduled = item["question"] in service.cards(item["question"])
+            choices = RATINGS if scheduled else (*RATINGS, "Keep unscheduled")
+            rating = st.selectbox("FSRS recall", choices, index=None,
+                                  placeholder="How much effort did recall take?",
+                                  help="Recall changes the next review date. It never changes correctness.")
+            st.caption("Again · couldn’t solve independently  ·  Hard · significant difficulty  ·  "
+                       "Good · reasonable effort  ·  Easy · confident and quick")
+            if not scheduled:
+                st.caption("Choose Keep unscheduled to record just this attempt.")
         with st.expander("Optional review details"):
             if verdict:
                 st.caption("Override automatic result")

@@ -87,6 +87,41 @@ class Analytics(unittest.TestCase):
     def rows(self) -> list:
         return read_history(self.db)[0]
 
+    def test_calendar_midnight_dst_and_elapsed_retention(self) -> None:
+        from zoneinfo import ZoneInfo
+        chicago = ZoneInfo("America/Chicago")
+        key = self.question()
+        for stamp in ("2026-12-17T05:59:00+00:00", "2026-12-17T06:00:00+00:00"):
+            self.add(key, ended=stamp)
+        previous = self.db.total_changes
+        rows, invalid = read_history(self.db, calendar=chicago)
+        self.assertFalse(invalid)
+        self.assertEqual([r.time.day for r in rows], [16, 17])
+        day = rows[0].time.date()
+        self.assertEqual(selected(rows, day, day, {}), rows[:1])
+        self.assertEqual(self.db.total_changes, previous)
+        self.assertEqual([r.time.day for r in self.rows()], [17, 17])
+        repeated = self.question()
+        for stamp in ("2026-11-01T06:55:00+00:00", "2026-11-01T07:05:00+00:00"):
+            self.add(repeated, ended=stamp)
+        spring = self.question()
+        for stamp in ("2026-03-08T07:30:00+00:00", "2026-04-07T07:00:00+00:00"):
+            self.add(spring, ended=stamp)
+        local, _ = read_history(self.db, calendar=chicago)
+        self.assertEqual([r.time.strftime("%H:%M %Z") for r in local[2:4]], ["01:55 CDT", "01:05 CST"])
+        self.assertFalse(local[1].delayed)  # 29 days, 23.5 hours even across the DST jump.
+
+    def test_local_workload_on_eve_of_utc_midnight(self) -> None:
+        from types import SimpleNamespace
+        from zoneinfo import ZoneInfo
+        keys = [self.question() for _ in range(3)]
+        now = datetime(2026, 12, 16, 17, tzinfo=ZoneInfo("America/Chicago"))
+        cards = {k: SimpleNamespace(due=now.astimezone(timezone.utc) + timedelta(hours=h))
+                 for k, h in zip(keys, (-1, 2, 7))}
+        with patch.object(Practice, "cards", return_value=cards):
+            counts = workload(self.db, current(self.bank.rows()), now, {})
+        self.assertEqual([counts[k] for k in ("overdue", "today", "next7")], [1, 1, 1])
+
     def test_denominators_and_uncertainty(self) -> None:
         a, b, c, d, e = [self.question() for _ in range(5)]
         self.add(a)
@@ -303,6 +338,22 @@ class Analytics(unittest.TestCase):
         self.assertEqual(metrics(rows)["Repeat"], (2000, 2000))
         self.assertEqual(len(periods(rows, "Month")), 55)
         self.assertFalse(priorities(rows, rows[-1].time.date()))
+
+    def test_supported_study_action_opens_one_session(self) -> None:
+        service = Practice(self.db)
+        for i in range(6):
+            service.start("Mixed", {}, 1, question=self.question())
+            service.act(service.session(), "Submit", answer="Synthetic", pre_confidence=3)
+            service.act(service.session(), "Compare")
+            service.act(service.session(), "Rate", grade="Incorrect" if i < 2 else "Correct", rating="Good")
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+            app = AppTest.from_file("../app.py", default_timeout=15).run()
+            visit(app, "Study")
+            next(b for b in app.button if b.label == "Practice this area").click().run()
+            self.assertFalse(app.error)
+            self.assertEqual(len(Practice(self.db).session()["queue"]), 1)
+            visit(app, "Study")
+            self.assertNotIn("Practice this area", [b.label for b in app.button])
 
     def test_dashboard(self) -> None:
         for i in range(6):

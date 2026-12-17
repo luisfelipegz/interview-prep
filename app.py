@@ -15,7 +15,7 @@ from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary
 from bank.model import validate, status, VERIFICATION, TOLERANCES
 from bank.interview_ui import interviews, launch
-from bank.ui import shell, results, steps, plain
+from bank.ui import shell, results, steps, plain, calendar_zone, zone, local_stamp, render, prompt as show_prompt, display_title
 from bank.study_ui import study_page
 from bank.drafts import EntryDraft
 from bank.analytics import read_history, workload
@@ -44,11 +44,6 @@ def label(field: str) -> str:
     return NAMES.get(field, field.capitalize())
 
 
-def render(value: str) -> None:
-    # Disable Markdown image syntax, including reference-style images.
-    st.markdown(value.replace("![", "!\u2063["), unsafe_allow_html=False)
-
-
 def options(rows: list[dict], field: str) -> list[str]:
     values = list(DEFAULTS.get(field, []))
     for row in rows:
@@ -60,12 +55,11 @@ def options(rows: list[dict], field: str) -> list[str]:
 def show(row: dict) -> None:
     q = row["data"]
     with st.container(border=True, key="question"):
-        st.text(q["title"])
         tags = [q["status"], q["type"], q.get("difficulty"), *q["topics"][:2], f"Revision {row['revision']}"]
         st.caption(" · ".join(plain(tag) for tag in dict.fromkeys(tags) if tag))
-        render(q["prompt"])
+        show_prompt(q)
     with st.expander("Classifications and preparation"):
-        st.caption(f"Saved {row['created']}")
+        st.caption("Saved " + local_stamp(row["created"]))
         for k in ("type", "answer_format", "difficulty", "priority", "target", *FACETS):
             if q.get(k):
                 st.text(f"{label(k)} · " + (", ".join(q[k]) if isinstance(q[k], list) else q[k]))
@@ -401,12 +395,19 @@ def transfer(bank: Bank, rows: list[dict]) -> None:
                 reset(f"Added {bank.merge(raw)} revisions.")
     st.subheader("Backup and restore")
     st.caption("SQLite backups include private practice, interview and study records. JSON and Markdown cover the bank only.")
-    if st.button("Create backup"):
+    tools = st.container(horizontal=True)
+    if tools.button("Check database integrity"):
+        bank.check_integrity()
+        st.success("Database integrity and foreign keys checked. No changes made.")
+    if tools.button("Create backup"):
         st.success(bank.backup().name)
     choices = sorted(bank.folder.glob("snapshot-*.sqlite3"), reverse=True)
     if choices:
         st.caption("Restoring replaces all current records. A safety copy is saved before replacement.")
         path = st.selectbox("Backup", choices, format_func=lambda p: p.name)
+        if st.button("Check selected backup"):
+            bank.check_integrity(path)
+            st.success("Backup integrity and foreign keys checked. Restore also validates record relationships.")
         confirmed = st.checkbox("Replace the entire bank and keep a safety backup", key=path.name)
         if st.button("Restore", disabled=not confirmed):
             bank.restore(path)
@@ -539,7 +540,7 @@ def review(bank: Bank, rows: list[dict]) -> None:
                 st.rerun()
     else:
         q = item["data"]
-        st.text(q["prompt"])
+        show_prompt(q)
         with st.expander("Metadata and evidence"):
             st.json(q)
         if hints := suggestions(q, vocab):
@@ -591,25 +592,27 @@ def open_question(key: str) -> None:
 
 
 def home(bank: Bank, rows: list[dict], service: Practice) -> None:
-    now = utc()
+    now = utc().astimezone(zone())
     active = [r for r in rows if r["data"]["status"] == "Active"]
-    history, _ = read_history(bank.db)
+    history, _ = read_history(bank.db, calendar=zone())
     due = workload(bank.db, rows, now, {})["overdue"]
     recent = [a for a in history if a.kind in ("Submit", "Unable")
               and 0 <= (now.date() - a.time.date()).days < 7]
     today = sum(a.time.date() == now.date() for a in recent)
     tasks = Study(bank.db).items("plan").get(str(now.date()), {}).get("tasks", [])
     remaining = [t for t in tasks if not t["done"]]
-    st.caption(now.strftime("%A, %d %B · UTC"))
+    st.caption(now.strftime("%A, %d %B · %Z"))
     for col, name, count in zip(st.columns(3), ("Due now", "Attempts today", "Active questions"),
                                 (due, today, len(active))):
         col.metric(name, count)
 
     with st.container(border=True, key="today"):
-        st.subheader("Continue studying" if service.session() else "Your next step")
         pending = service.session()
+        reviewing = pending and pending["item"]["submitted"]
+        st.subheader("Review pending" if reviewing else "Session in progress" if pending else "Your next step")
         if pending:
-            st.info("A review is waiting for you." if pending["item"]["submitted"] else "Your session is ready to resume.")
+            st.write("You submitted an answer. Finish reviewing it before starting another session."
+                     if reviewing else "Resume your unfinished questions where you left off.")
         elif due:
             st.write("Start with your due reviews.")
         elif not active:
@@ -617,7 +620,8 @@ def home(bank: Bank, rows: list[dict], service: Practice) -> None:
         else:
             st.write("No reviews due. Try a short mix of new and familiar questions.")
         actions = st.container(horizontal=True)
-        action = "Resume session" if pending else "Start practicing" if active else "Add question"
+        action = ("Resume review" if reviewing else "Resume session") if pending else (
+            "Start practicing" if active else "Add question")
         if actions.button(action, type="primary"):
             if not active and not pending:
                 go("Question Bank", "Add question")
@@ -632,14 +636,16 @@ def home(bank: Bank, rows: list[dict], service: Practice) -> None:
         st.progress(1 - len(remaining) / len(tasks), text=f"{len(tasks)-len(remaining)} of {len(tasks)} study tasks complete")
         if remaining:
             st.text("Next · " + remaining[0]["objective"])
-    st.caption(f"Last 7 days · {len(recent)} attempts across {len({a.key for a in recent})} questions")
-    st.button("Study recommendations", icon=":material/route:", on_click=go, args=("Progress", "Study"))
+    if recent:
+        st.caption(f"Last 7 days · {len(recent)} attempts across {len({a.key for a in recent})} questions")
+    if active or history:
+        st.button("Study recommendations", icon=":material/route:", on_click=go, args=("Progress", "Study"))
     by_id = {r["id"]: r["data"] for r in rows}
     last = list(dict.fromkeys(a.key for a in reversed(history) if a.kind in ("Submit", "Unable") and a.key in by_id))[:3]
     if last:
         st.subheader("Recently practiced")
         for key in last:
-            st.button(plain(by_id[key]["title"][:85]) or "Open question", key="recent"+key,
+            st.button(plain(display_title(by_id[key])[:85]) or "Open question", key="recent"+key,
                       type="tertiary", icon=":material/history:", on_click=open_question, args=(key,))
 
 
@@ -670,6 +676,8 @@ def main(bank: Bank) -> None:
 
     area = state.workspace
     shell(area, go)
+    if area is not None:
+        calendar_zone(bank.folder, False)
     st.title("Today" if area == "Home" else area or "Settings")
     section = state.get("section", "")
     if area != "Practice" or section:
@@ -684,11 +692,13 @@ def main(bank: Bank) -> None:
         if tab == "Taxonomy":
             taxonomy(bank.vocabulary(rows), bank)
         else:
+            calendar_zone(bank.folder, True)
             with st.expander("Privacy and local storage"):
                 st.caption("Questions, answers and history stay on this device. Files are plaintext. "
                            "Use INTERVIEW_PREP_HOME before launch to choose a private directory outside Git.")
                 if st.checkbox("Show private storage location"):
-                    st.text(str(bank.folder))
+                    st.text("Database · " + str(bank.folder / "bank.sqlite3"))
+                    st.text("Backups · " + str(bank.folder / "snapshot-*.sqlite3"))
             transfer(bank, rows)
     elif area == "Practice":
         if section == "Interviews":
@@ -706,7 +716,7 @@ def main(bank: Bank) -> None:
         if tab == "Study":
             study_page(bank.db, latest)
         elif tab == "Review history":
-            labels = service.session_labels()
+            labels = service.session_labels(local_stamp)
             if labels:
                 sid = st.selectbox("Completed session", list(labels), format_func=labels.get)
                 report(service, sid)

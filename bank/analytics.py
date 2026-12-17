@@ -1,8 +1,8 @@
-"""Read-only projections on immutable practice events. All calendar boundaries are UTC."""
+"""Read-only projections on immutable practice events. Elapsed intervals use UTC before calendar projection."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from statistics import median
 import json
 import math
@@ -72,7 +72,8 @@ def timestamp(value: str) -> datetime | None:
         return None
 
 
-def read_history(db: sqlite3.Connection, *, include_reveals: bool = False) -> tuple[list[Observation], int]:
+def read_history(db: sqlite3.Connection, *, include_reveals: bool = False,
+                 calendar: tzinfo = timezone.utc) -> tuple[list[Observation], int]:
     """Read each referenced revision once. Discard private response text before aggregation."""
     revisions = {}
     for key, num, raw in db.execute("""SELECT r.id,r.revision,r.data FROM revisions r
@@ -185,7 +186,9 @@ def read_history(db: sqlite3.Connection, *, include_reveals: bool = False) -> tu
         previous[key] = event
         if include_reveals or kind != "Reveal":
             output.append(event)
-    return sorted(output, key=lambda r: r.time), invalid
+    # Sort instants before conversion. A fall-back hour repeats local clock times.
+    output.sort(key=lambda r: r.time)
+    return [replace(r, time=r.time.astimezone(calendar)) for r in output], invalid
 
 
 def selected(
@@ -380,7 +383,7 @@ def workload(
         ):
             continue
         due = cards[row["id"]].due
-        days = (due.date() - now.date()).days
+        days = (due.astimezone(now.tzinfo).date() - now.date()).days
         bucket = (
             "overdue"
             if due <= now

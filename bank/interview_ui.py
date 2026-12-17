@@ -3,6 +3,7 @@
 import sqlite3
 
 import streamlit as st
+from bank.ui import local_stamp, render
 
 from bank.interviews import COMPETENCIES, MODES, Preparation, category, coverage
 from bank.model import companies
@@ -33,7 +34,7 @@ def versions(store: Preparation, kind: str, key: str) -> None:
     revisions = store.history(kind, key)
     with st.expander("Version history"):
         rev = st.selectbox("Revision", list(revisions), key="versions" + key)
-        st.text(revisions[rev]["created"])
+        st.text(local_stamp(revisions[rev]["created"]))
         st.json(revisions[rev]["data"])
         st.caption("The editor and practice actions use the latest saved revision.")
 
@@ -138,7 +139,7 @@ def answer_editor(
         format_func=lambda k: label(questions[k], k),
     )
     q = questions[qid]
-    st.text(q["prompt"])
+    render(q["prompt"])
     options = [k for k, r in answers.items() if r["data"]["question"] == qid]
     key = st.selectbox(
         "Answer variant",
@@ -223,6 +224,11 @@ def answer_editor(
             ("challenges", "Anticipated challenges and notes"),
         ):
             data[field] = st.text_area(name, old.get(field, ""))
+        if st.form_submit_button("Preview response"):
+            with st.container(border=True):
+                for field in ("points", "response", "followups", "challenges"):
+                    if data[field]:
+                        render(data[field])
         save = st.form_submit_button("Save answer", type="primary")
         copy = key and st.form_submit_button("Save as new variant")
         if save or copy:
@@ -291,11 +297,12 @@ def review(service: Practice) -> None:
     if not records:
         st.info("Complete an open response to review your writing and feedback.")
         return
+    dates = [local_stamp(r["ended"]) for r in records]
     index = st.selectbox(
         "Past response",
         range(len(records)),
         format_func=lambda i: (
-            records[i]["ended"][:19]
+            dates[i]
             + " · "
             + records[i]["mode"]
             + " · "
@@ -303,11 +310,11 @@ def review(service: Practice) -> None:
         ),
     )
     a = records[index]
-    st.text(service.question(a)["prompt"])
+    render(service.question(a)["prompt"])
     for key in ("variation", "audience", "answer", "why", "work", "feedback"):
         if a.get(key):
             st.caption({"why": "Reasoning", "work": "Working notes"}.get(key, key.title()))
-            st.text(a[key])
+            render(a[key])
     st.text(
         f"{a['seconds']:.0f} s · pre-help confidence {a.get('pre_confidence') or 'unavailable'} · assisted {a['assisted']} · {a['grade'] or 'No overall rating'}"
     )

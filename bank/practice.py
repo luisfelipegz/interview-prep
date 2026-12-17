@@ -100,8 +100,8 @@ class Practice:
     def completed(self) -> list[str]:
         return [k for k, in self.db.execute("SELECT id FROM sessions WHERE done=1 ORDER BY rowid DESC")]
 
-    def session_labels(self) -> dict[str, str]:
-        return {key: f"{started[:19]} · {key[:6]}" for key, started in self.db.execute(
+    def session_labels(self, display: Callable[[str], str] = str) -> dict[str, str]:
+        return {key: f"{display(started)} · {key[:6]}" for key, started in self.db.execute(
             "SELECT id,json_extract(state,'$.started') FROM sessions WHERE done=1 ORDER BY rowid DESC")}
 
     def attempts(self, sid: str | None = None) -> list[dict]:
@@ -289,7 +289,13 @@ class Practice:
             valid_level = confidence is None or (type(confidence) is int and confidence in range(1, 6))
             if mock:
                 valid_grade = grade in (*RUBRIC_FIT, None)
-            valid_rating = rating is None if mock else rating in RATINGS or (ending and rating is None)
+            if rating == "Keep unscheduled":
+                check(not mock and item["question"] not in self.cards(item["question"]),
+                      "This question already has a schedule. Choose a recall rating.")
+                rating = None
+                valid_rating = True
+            else:
+                valid_rating = rating is None if mock else rating in RATINGS or (ending and rating is None)
             check(valid_grade and valid_level and valid_rating,
                   "Check correctness, optional confidence and recall.")
             check(all(e in ERRORS for e in errors), "Invalid error category.")

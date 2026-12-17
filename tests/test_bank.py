@@ -105,6 +105,19 @@ class Storage(unittest.TestCase):
             self.assertEqual(self.bank.export(), before)
         self.assertEqual(parse(before), self.bank.rows())
 
+    def test_read_only_checks_and_snapshot_integrity(self) -> None:
+        self.bank.save(example("Synthetic backup audit"))
+        snapshot = self.bank.backup()
+        paths = [snapshot, snapshot.parent / "bank.sqlite3"]
+        before = [p.read_bytes() for p in paths]
+        self.bank.check_integrity()
+        self.bank.check_integrity(snapshot)
+        self.assertEqual([p.read_bytes() for p in paths], before)
+        snapshot.write_bytes(b"invalid")
+        with self.assertRaises((sqlite3.Error, ValueError)):
+            self.bank.check_integrity(snapshot)
+        self.assertEqual(paths[1].read_bytes(), before[1])
+
     def test_restore_and_safety_copy(self) -> None:
         before = self.bank.export()
         path = self.bank.backup()

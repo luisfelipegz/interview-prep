@@ -105,3 +105,7 @@ Validate one prompt across multiple sources, occurrence-specific company evidenc
 ## 6.8 · Interface and content presentation
 
 Maintain four primary destinations and a separate Settings action. Verify the adaptive editor, revision-safe correction path, pagination, responsive comparisons, review approvals, backup controls and supported statistical displays together. Use disposable browser fixtures at one, 100 and 1,000 questions. Keep browser tooling optional and private material out of the repository.
+
+## 6.9 · Study-ready release
+
+Use the bank for daily capture, recall and preparation. Preserve the local calendar, exact authored content, pinned comparisons, manual backup controls and existing scheduling semantics. Limit further development to concrete problems found in use.

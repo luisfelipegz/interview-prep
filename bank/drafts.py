@@ -6,6 +6,7 @@ import sqlite3
 
 import streamlit as st
 
+from bank.ui import local_stamp
 from bank.practice import Practice
 from bank.model import check
 from bank.storage import data_home, database_path
@@ -63,7 +64,7 @@ def autosave(session: dict) -> None:
             "Draft could not be saved. Copy your text and reload to check the open session."
         )
     elif stamp := st.session_state.draft_base["item"].get("draft_saved"):
-        st.caption("Draft saved locally · " + stamp[11:19] + " UTC")
+        st.caption("Draft saved locally · " + local_stamp(stamp))
     else:
         st.caption(
             "Answers, reasoning and work autosave locally. Pause to stop the clock."

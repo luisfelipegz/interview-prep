@@ -101,6 +101,22 @@ class Review(TestCase):
         self.act("Submit", answer=given, pre_confidence=4, why="Symmetric terms cancel.")
         self.act("Compare")
 
+    def test_home_distinguishes_scheduled_and_submitted_work(self) -> None:
+        self.bank.save(dict(self.q, solution="", answer_notes="", rubric=""))
+        self.practice.start("Mixed", {}, 1)
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+            app = AppTest.from_file("../app.py", default_timeout=15).run()
+            visit(app, "Dashboard")
+            self.assertIn("Resume session", [b.label for b in app.button])
+            self.act("Submit", answer="-2", pre_confidence=4)
+            app.run()
+            self.assertEqual(next(m.value for m in app.metric if m.label == "Due now"), "0")
+            self.assertIn("Review pending", [h.value for h in app.subheader])
+            next(b for b in app.button if b.label == "Resume review").click().run()
+            next(b for b in app.button if b.label == "Compare with reference").click().run()
+            self.assertTrue(any("No ideal solution" in c.value for c in app.caption))
+            self.assertFalse(self.practice.attempts())
+
     def test_quick_review_without_reveal(self) -> None:
         key = self.bank.save(self.q)
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):

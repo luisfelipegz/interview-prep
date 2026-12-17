@@ -207,6 +207,21 @@ class Bank:
                 self._insert(row)
         return len(added)
 
+    def check_integrity(self, snapshot: Path | None = None) -> None:
+        if snapshot is not None:
+            check(snapshot.parent == self.folder and snapshot.name.startswith("snapshot-"),
+                  "Choose a local backup.")
+        path = database_path(self.folder, snapshot.name if snapshot else "bank.sqlite3")
+        reader = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+        try:
+            reader.execute("PRAGMA trusted_schema=OFF")
+            reader.execute("BEGIN")
+            check(reader.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+                  and not reader.execute("PRAGMA foreign_key_check").fetchone(),
+                  "Integrity check failed. Preserve the original and inspect a trusted backup.")
+        finally:
+            reader.close()
+
     def backup(self) -> Path:
         source = database_path(self.folder, "bank.sqlite3")
         path = database_path(self.folder, f"snapshot-{now().replace(':', '-')}.sqlite3",

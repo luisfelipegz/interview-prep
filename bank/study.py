@@ -264,7 +264,7 @@ def schedule(
             key,
         )
         if key in due and due[key].date() <= day:
-            pools[0].append((due[key], *order))
+            pools[0].append((due[key].timestamp(), *order))
             if settings["review"]:
                 continue
         # Allow cumulative work outside FSRS after a week away. Reserve cards
@@ -322,7 +322,7 @@ def schedule(
         data = resources[key] if i == 2 else questions[key]
         areas = sorted(labels(data), key=lambda t: (-weights.get(t, 0), t))
         if i == 0:
-            reason = f"FSRS due {due[key].date()} UTC"
+            reason = f"Review due {due[key].date()}"
         elif i == 2:
             reason = (
                 "Linked to supported practice evidence"
@@ -352,7 +352,7 @@ def schedule(
 
 
 def compare(rows: list[Observation], activity: dict, source: str = "self") -> dict:
-    """Exclude intervention day. Compare only unfamiliar independent scores in equal UTC windows."""
+    """Exclude intervention day. Compare only unfamiliar independent scores in equal calendar windows."""
     day = date.fromisoformat(activity["day"])
     terms = {
         norm(t) for t in [activity["concept"], *activity.get("weaknesses", [])] if t
