@@ -101,3 +101,7 @@ After the text workflows are stable, evaluate screenshot and document parsing ag
 ## Unified question bank
 
 Validate one prompt across multiple sources, occurrence-specific company evidence, independent grading, timed practice, flashcards and written mocks. Check v5 safety backups, review fingerprints, FSRS and analytics continuity. Run the synthetic browser check in addition to unit and privacy checks.
+
+## 6.8 · Interface and content presentation
+
+Maintain four primary destinations and a separate Settings action. Verify the adaptive editor, revision-safe correction path, pagination, responsive comparisons, review approvals, backup controls and supported statistical displays together. Use disposable browser fixtures at one, 100 and 1,000 questions. Keep browser tooling optional and private material out of the repository.

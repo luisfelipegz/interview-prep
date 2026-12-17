@@ -212,7 +212,7 @@ class PracticeTests(unittest.TestCase):
     def test_ui(self) -> None:
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
-            app.radio[0].set_value("Practice").run()
+            app.button(key="route_off_school").click().run()
 
             def click(title: str) -> None:
                 next(b for b in app.button if b.label == title).click().run()
@@ -234,7 +234,7 @@ class PracticeTests(unittest.TestCase):
             click("Submit answer")
             self.assertNotIn("Secret answer", displayed())
             app = AppTest.from_file("../app.py", default_timeout=10).run()
-            app.radio[0].set_value("Practice").run()
+            self.assertEqual(app.button(key="route_on_school").label, "Practice")
             click("Compare with reference")
             for value in ("Response", "Reason", "Use evidence", "Secret answer"):
                 self.assertIn(value, displayed())
@@ -370,7 +370,7 @@ class PracticeTests(unittest.TestCase):
         self.bank.save(dict(self.q, solution="New reference"), self.bank.rows()[0])
         with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
-            app.radio[0].set_value("Practice").run()
+            app.button(key="route_off_school").click().run()
 
             def press(label: str) -> None:
                 next(b for b in app.button if b.label == label).click().run()

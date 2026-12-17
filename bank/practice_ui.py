@@ -122,12 +122,12 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             completed_review(service, previous, rows)
             return
         st.subheader("Practice setup")
-        st.caption("Start a new session using the latest active revisions.")
-        st.caption("Only active questions are eligible. Mixed rotates due, new and other questions.")
-        mode = st.selectbox("Mode", MODES)
-        limit = st.number_input("Maximum questions", 1, 500, 5)
-        minutes = st.number_input("Time budget in minutes (0 for untimed)", 0, 240, 0)
-        st.caption("Due uses spaced repetition. Flashcard recall uses a short response. Timed sessions end after the current question.")
+        st.caption("Mixed rotates new and familiar questions. Choose Due for scheduled reviews or Missed / weak for another try.")
+        choice, size, clock = st.columns([2, 1, 2])
+        mode = choice.selectbox("Mode", MODES)
+        limit = size.number_input("Maximum questions", 1, 500, 5)
+        minutes = clock.number_input("Time budget in minutes (0 for untimed)", 0, 240, 0)
+        st.caption("Use zero for untimed practice. Timed sessions finish after the current question.")
         filters = {}
         with st.expander("Narrow the session"):
             for field, name in FILTERS.items():
@@ -136,10 +136,14 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                     q = r["data"]
                     choices.update(facet(q, field))
                 filters[field] = st.selectbox(name, sorted(choices - {""}), index=None, placeholder="All")
-        if st.button("Start practice", type="primary"):
+        eligible = any(r["data"]["status"] == "Active" for r in rows)
+        if not eligible:
+            st.info("Activate a question with a source in Question Bank to begin.")
+        if st.button("Start practice", type="primary", disabled=not eligible):
             service.start(mode, filters, limit, minutes=minutes or None)
             st.rerun()
         if labels:
+            st.divider()
             sid = st.selectbox("Past sessions", list(labels), format_func=labels.get)
             if st.button("Review completed session"):
                 st.session_state.completed_review = sid
@@ -156,7 +160,7 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         st.info("This session uses an earlier revision. Restart with the latest revision to use the updated reference."
                 if latest else "A newer revision exists but is not active. Activate it in Question Bank to practice it.")
     if item["submitted"]:
-        st.caption("Review pending · Your response is locked. Record the review or finish the session.")
+        st.caption("Review pending · Response locked")
     else:
         st.caption("Session in progress · Resume here or pause to save your draft.")
     mock = s["mode"] == "Mock"
@@ -164,13 +168,15 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         countdown(dict(item, seconds=item["seconds"] + s.get("elapsed", 0)), s["minutes"])
     key = item["id"]
     q = service.question(item)
-    st.caption(f"{s['mode']} · {s['position'] + 1} of {len(s['queue'])} · {item['cohort']}")
+    st.progress((s["position"]+1)/len(s["queue"]),
+                text=f"{s['mode']} · Question {s['position'] + 1} of {len(s['queue'])} · {item['cohort']}")
     if mock:
         st.text(" · ".join(item[k] for k in ("interview", "target_track", "target_company", "audience", "depth", "length") if item[k]))
         st.caption("Written mock · shared time budget. Finish the current response when time runs out.")
     if q.get("answer_format"):
-        st.text("Expected answer · " + q["answer_format"])
-    render(q["prompt"])
+        st.caption("Response format · " + q["answer_format"])
+    with st.container(key="question", border=True):
+        render(q["prompt"])
     if item.get("variation"):
         st.text("Follow-up · " + item["variation"])
     for hint in hints(q)[:len(item["hints"])]:
@@ -225,14 +231,18 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             actions = [("Submit", "Submit answer"), ("Hint", "Next hint"), ("Save", "Save draft"),
                        ("Pause", "Pause"), ("Skip", "Skip"), ("Unable", "Unable to solve"),
                        ("Reveal", "Reveal without attempt")]
+            primary = st.container(horizontal=True)
+            more = st.expander("More practice actions")
             for action, title in actions:
-                if st.form_submit_button(title, shortcut="Mod+Shift+S" if action == "Save" else None,
-                                         type="primary" if action == "Submit" else "secondary",
-                                         disabled=action == "Hint" and len(item["hints"]) >= len(hints(q))):
-                    service.act(st.session_state.draft_base, action, pre_confidence=level,
-                                answer=answer, why=why, work=work)
-                    del st.session_state.draft_base
-                    st.rerun()
+                box = primary if action in ("Submit", "Hint", "Pause") else more
+                with box:
+                    if st.form_submit_button(title, shortcut="Mod+Shift+S" if action == "Save" else None,
+                                             type="primary" if action == "Submit" else "secondary",
+                                             disabled=action == "Hint" and len(item["hints"]) >= len(hints(q))):
+                        service.act(st.session_state.draft_base, action, pre_confidence=level,
+                                    answer=answer, why=why, work=work)
+                        del st.session_state.draft_base
+                        st.rerun()
             if latest and st.form_submit_button(LATEST):
                 if not discard:
                     st.warning("Save your draft or confirm discarding this unfinished response before restarting.")
@@ -251,7 +261,7 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
         if verdict and result["reference_status"] == "unverified":
             st.caption("Compared against an unverified key. Check the reference before accepting the result.")
         if result["method"] != "choices":
-            st.caption("Reasoning is not automatically checked.")
+            st.caption("Only the final answer is checked. Review your reasoning against the solution.")
     if not item["revealed"]:
         if result:
             given, expected = st.columns(2)
@@ -273,8 +283,9 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             return
 
     else:
-        left, right = st.columns(2)
-        with left:
+        comparison = st.container(key="comparison")
+        left, right = comparison.columns(2)
+        with left.container(border=True):
             st.subheader("Your response")
             for field in ("answer", "why", "work"):
                 if item[field]:
@@ -283,8 +294,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
                     render(item[field])
             st.caption(f"Pre-help confidence {item.get('pre_confidence') or 'unavailable'} · "
                        f"{len(item['hints'])} hints · {round(item['seconds'])} seconds")
-        with right:
-            st.subheader("Reference")
+        with right.container(border=True):
+            st.subheader("Saved reference")
             st.caption(f"Question revision {item['revision']}")
             reference(q, render)
             if result and result["method"] == "numeric":
@@ -306,8 +317,8 @@ def practice(service: Practice, rows: list[dict], render: Callable) -> None:
             send(choice)
         return
     with st.form("rate"+key, enter_to_submit=False):
-        st.caption("Self-assessed communication only. No technical grade or FSRS update." if mock else
-                   "Recall controls scheduling separately from correctness.")
+        if mock:
+            st.caption("Rate communication only. Mock interviews do not change your review schedule.")
         open_response = mock or behavioral(q)
         reason = ""
         reasoning = None

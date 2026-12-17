@@ -15,6 +15,7 @@ from bank.ingest import extract, plan, review_matches, suggestions
 from bank.taxonomy import FIELDS, Vocabulary
 from bank.model import validate, status, VERIFICATION, TOLERANCES
 from bank.interview_ui import interviews, launch
+from bank.ui import shell, results, steps, plain
 from bank.study_ui import study_page
 from bank.drafts import EntryDraft
 from bank.analytics import read_history, workload
@@ -58,22 +59,29 @@ def options(rows: list[dict], field: str) -> list[str]:
 
 def show(row: dict) -> None:
     q = row["data"]
-    st.caption(f"Revision {row['revision']} · {row['created']} · {q['status']}")
-    st.text(q["title"])
-    render(q["prompt"])
-    for k in ("type", "answer_format", "difficulty", "priority", "target", *FACETS):
-        if q.get(k):
-            st.text(f"{label(k)} · " + (", ".join(q[k]) if isinstance(q[k], list) else q[k]))
+    with st.container(border=True, key="question"):
+        st.text(q["title"])
+        tags = [q["status"], q["type"], q.get("difficulty"), *q["topics"][:2], f"Revision {row['revision']}"]
+        st.caption(" · ".join(plain(tag) for tag in dict.fromkeys(tags) if tag))
+        render(q["prompt"])
+    with st.expander("Classifications and preparation"):
+        st.caption(f"Saved {row['created']}")
+        for k in ("type", "answer_format", "difficulty", "priority", "target", *FACETS):
+            if q.get(k):
+                st.text(f"{label(k)} · " + (", ".join(q[k]) if isinstance(q[k], list) else q[k]))
     if q["hints"]:
         with st.expander("Hints"):
             render(q["hints"])
-    with st.expander("Reference · " + status(q)):
+    with st.expander("Ideal solution and reference · " + status(q)):
         reference(q, render)
-    for s in q["sources"]:
-        state = "Reviewed" if s["reviewed"] else "Unreviewed"
-        st.text(" · ".join([s["origin"], s["confidence"], state, *s["companies"],
-                          *[s[k] for k in CONTEXT if s.get(k)]]))
-        st.text("\n".join(filter(None, [s["reference"], s["url"]])))
+    with st.expander(f"Sources and assessments · {len(q['sources'])}"):
+        if not q["sources"]:
+            st.caption("Add a source when you are ready to practice.")
+        for s in q["sources"]:
+            state = "Reviewed" if s["reviewed"] else "Unreviewed"
+            st.text(" · ".join([s["origin"], s["confidence"], state, *s["companies"],
+                              *[s[k] for k in CONTEXT if s.get(k)]]))
+            st.text("\n".join(filter(None, [s["reference"], s["url"]])))
 
 
 def emphasis(kind: str, answer: str | None) -> str:
@@ -211,6 +219,8 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
 
     if answer == "Multiple choice":
         st.caption("Reference answer accepts a choice label or a comma-separated set such as A, C.")
+    elif layout == "standard" and not answer:
+        st.caption("Use Reference answer for key points and Ideal solution for the full explanation.")
     elif layout in ("standard", "math"):
         st.caption("Enter only the final value or expression in Reference answer. Put your Markdown derivation in Ideal solution.")
 
@@ -221,9 +231,11 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
                                    key=prefix+field, height=160 if field == "solution" else 85,
                                    placeholder=hints.get(field, ""), on_change=reset_confirmation)
 
-    for field in primary:
-        area(field)
-    preview = st.empty()
+    preview_on = st.toggle("Preview Markdown and math", key=prefix+"preview")
+    writer, preview = st.columns(2) if preview_on else (st.container(), None)
+    with writer:
+        for field in primary:
+            area(field)
     extra = tuple(k for k in ("subtopics", "techniques", "skills") if k != focus)
     with section("Topics, skills and techniques", extra):
         for field in extra:
@@ -295,8 +307,9 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
     if status(data) == "missing":
         data["verification"] = "missing"
     reference_state.caption("Reference · " + status(data) + ". Confirm only after checking the answer.")
-    with preview.container():
-        if st.toggle("Preview Markdown and math", key=prefix+"preview"):
+    if preview_on:
+        with preview:
+            st.caption("Rendered preview · leave a field to refresh")
             with st.container(border=True):
                 render(data["prompt"])
                 for field in labels:
@@ -319,7 +332,12 @@ def edit(bank: Bank, rows: list[dict], previous: dict | None, item: dict | None 
         st.rerun()
     save = actions.button("Apply edits" if item else "Save question", type="primary", shortcut="Mod+Enter")
     again = quick and actions.button("Save & add another", shortcut="Mod+Shift+Enter")
-    if draft and actions.button("Discard unsaved changes", disabled=not cache["expected"]):
+    discard = False
+    if draft and cache["expected"]:
+        with actions.popover("Discard draft"):
+            st.caption("This removes unfinished edits from this device. Saved revisions stay intact.")
+            discard = st.button("Discard unsaved changes")
+    if discard:
         draft.update({}, cache["expected"])
         state.pop(token)
         st.rerun()
@@ -366,25 +384,28 @@ def reset(message: str, finish_batch: bool = False) -> None:
 
 
 def transfer(bank: Bank, rows: list[dict]) -> None:
-    st.subheader("Export and import")
+    st.subheader("Question exports")
     st.caption("Exports include private evidence and notes. Files are saved in the private exports folder.")
-    if st.button("Save JSON · all revisions"):
+    downloads = st.container(horizontal=True)
+    if downloads.button("Save JSON · all revisions"):
         st.success(save_export(bank.folder, "bank", bank.export()).name)
-    if st.button("Save Markdown · current versions"):
+    if downloads.button("Save Markdown · current versions"):
         st.success(save_export(bank.folder, "questions", markdown(current(rows)).encode()).name)
-    upload = st.file_uploader("Merge a bank JSON file", type="json")
-    if upload:
-        raw = upload.getvalue()
-        incoming = parse(raw)
-        st.write(f"{len(current(incoming))} questions · {len(incoming)} revisions")
-        if st.button("Merge without overwriting"):
-            reset(f"Added {bank.merge(raw)} revisions.")
-    st.subheader("Local recovery")
+    with st.expander("Import a versioned bank file"):
+        upload = st.file_uploader("Merge a bank JSON file", type="json")
+        if upload:
+            raw = upload.getvalue()
+            incoming = parse(raw)
+            st.write(f"{len(current(incoming))} questions · {len(incoming)} revisions")
+            if st.button("Merge without overwriting"):
+                reset(f"Added {bank.merge(raw)} revisions.")
+    st.subheader("Backup and restore")
     st.caption("SQLite backups include private practice, interview and study records. JSON and Markdown cover the bank only.")
     if st.button("Create backup"):
         st.success(bank.backup().name)
     choices = sorted(bank.folder.glob("snapshot-*.sqlite3"), reverse=True)
     if choices:
+        st.caption("Restoring replaces all current records. A safety copy is saved before replacement.")
         path = st.selectbox("Backup", choices, format_func=lambda p: p.name)
         confirmed = st.checkbox("Replace the entire bank and keep a safety backup", key=path.name)
         if st.button("Restore", disabled=not confirmed):
@@ -414,7 +435,9 @@ def taxonomy(vocab: Vocabulary, bank: Bank) -> None:
             if not value:
                 return
     st.caption("Renames and merges keep old names as aliases and revise affected questions. Archives remain searchable.")
-    if st.button("Apply category change"):
+    ready = action not in ("Merge", "Archive") or st.checkbox(
+        f"Confirm {action.lower()} of this category", key=f"confirm-{field}-{action}-{name}-{value}")
+    if st.button("Apply category change", disabled=not ready):
         count = bank.curate(field, action, name, value)
         st.session_state["message"] = f"Category updated · {count} questions revised"
         st.rerun()
@@ -427,6 +450,8 @@ def summary(counts: dict) -> str:
 def review(bank: Bank, rows: list[dict]) -> None:
     state = st.session_state
     st.subheader("Bulk import")
+    steps(1 if "batch" not in state else 3 if state.get("final_review") else 2,
+          ("Choose material", "Check wording and duplicates", "Confirm changes"))
     st.caption("Private originals are retained, including text removed during editing. Redact sensitive details before extraction.")
     if "batch" not in state:
         files = st.file_uploader("Notes or question arrays", type=["md", "markdown", "txt", "json"],
@@ -448,7 +473,9 @@ def review(bank: Bank, rows: list[dict]) -> None:
             st.rerun()
         return
     items = state.batch
-    if st.button("Cancel batch"):
+    with st.popover("Discard import"):
+        cancel = st.button("Cancel batch", help="Discard all decisions in this unsaved batch.")
+    if cancel:
         reset("Batch cancelled. No import was made.", finish_batch=True)
     if bank.export() != state.baseline_import:
         st.warning("Bank changed during review. Refresh and verify the targets again.")
@@ -551,16 +578,16 @@ def review(bank: Bank, rows: list[dict]) -> None:
         st.rerun()
 
 
-PRIMARY = ("Home", "Question Bank", "Practice", "Progress")
-
-
 def go(area: str | None, section: str = "") -> None:
     st.session_state.workspace = area
     st.session_state.section = section
 
 
-def main_area_changed() -> None:
-    st.session_state.pop("section", None)
+def open_question(key: str) -> None:
+    go("Question Bank")
+    st.session_state.saved_question = key
+    for name in ("editing", "baseline", "return_to_review"):
+        st.session_state.pop(name, None)
 
 
 def home(bank: Bank, rows: list[dict], service: Practice) -> None:
@@ -573,34 +600,47 @@ def home(bank: Bank, rows: list[dict], service: Practice) -> None:
     today = sum(a.time.date() == now.date() for a in recent)
     tasks = Study(bank.db).items("plan").get(str(now.date()), {}).get("tasks", [])
     remaining = [t for t in tasks if not t["done"]]
-    st.subheader("Today")
     st.caption(now.strftime("%A, %d %B · UTC"))
     for col, name, count in zip(st.columns(3), ("Due now", "Attempts today", "Active questions"),
                                 (due, today, len(active))):
         col.metric(name, count)
 
-    pending = service.session()
-    if pending:
-        st.info("A review is waiting for you." if pending["item"]["submitted"] else "Your session is ready to resume.")
-    elif due:
-        st.write("Start with your due reviews.")
-    elif not active:
-        st.info("Add a question or activate a draft with a source to start practicing.")
-    else:
-        st.write("No reviews due. Try a short mix of new and familiar questions.")
-    actions = st.container(horizontal=True)
-    if actions.button("Resume session" if pending else "Start practicing", type="primary"):
-        if active and not pending:
-            service.start("Due" if due else "Mixed", {}, 5)
-        st.session_state.open_practice = True
-        st.rerun()
-    actions.button("Add question", on_click=go, args=("Question Bank", "Add question"))
+    with st.container(border=True, key="today"):
+        st.subheader("Continue studying" if service.session() else "Your next step")
+        pending = service.session()
+        if pending:
+            st.info("A review is waiting for you." if pending["item"]["submitted"] else "Your session is ready to resume.")
+        elif due:
+            st.write("Start with your due reviews.")
+        elif not active:
+            st.info("Add a question or activate a draft with a source to start practicing.")
+        else:
+            st.write("No reviews due. Try a short mix of new and familiar questions.")
+        actions = st.container(horizontal=True)
+        action = "Resume session" if pending else "Start practicing" if active else "Add question"
+        if actions.button(action, type="primary"):
+            if not active and not pending:
+                go("Question Bank", "Add question")
+                st.rerun()
+            if active and not pending:
+                service.start("Due" if due else "Mixed", {}, 5)
+            st.session_state.open_practice = True
+            st.rerun()
+        if active or pending:
+            actions.button("Add question", on_click=go, args=("Question Bank", "Add question"))
     if tasks:
         st.progress(1 - len(remaining) / len(tasks), text=f"{len(tasks)-len(remaining)} of {len(tasks)} study tasks complete")
         if remaining:
             st.text("Next · " + remaining[0]["objective"])
     st.caption(f"Last 7 days · {len(recent)} attempts across {len({a.key for a in recent})} questions")
-    st.button("Study recommendations", type="tertiary", on_click=go, args=("Progress", "Study"))
+    st.button("Study recommendations", icon=":material/route:", on_click=go, args=("Progress", "Study"))
+    by_id = {r["id"]: r["data"] for r in rows}
+    last = list(dict.fromkeys(a.key for a in reversed(history) if a.kind in ("Submit", "Unable") and a.key in by_id))[:3]
+    if last:
+        st.subheader("Recently practiced")
+        for key in last:
+            st.button(plain(by_id[key]["title"][:85]) or "Open question", key="recent"+key,
+                      type="tertiary", icon=":material/history:", on_click=open_question, args=(key,))
 
 
 def main(bank: Bank) -> None:
@@ -608,7 +648,7 @@ def main(bank: Bank) -> None:
     service = Practice(bank.db)
     rows = bank.rows()
     latest = current(rows)
-    st.title("Interview Prep")
+
     if message := state.pop("message", ""):
         st.success(message)
     if target := state.pop("next_workspace", None):
@@ -628,10 +668,9 @@ def main(bank: Bank) -> None:
             state.update(editing=row, baseline=rows, return_to_review=True)
             go("Question Bank")
 
-    area = st.sidebar.radio("Workspace", PRIMARY, index=None, key="workspace",
-                            on_change=main_area_changed, label_visibility="collapsed")
-    st.sidebar.divider()
-    st.sidebar.button("Settings", icon=":material/settings:", type="tertiary", on_click=go, args=(None,))
+    area = state.workspace
+    shell(area, go)
+    st.title("Today" if area == "Home" else area or "Settings")
     section = state.get("section", "")
     if area != "Practice" or section:
         state.pop("draft_base", None)
@@ -640,7 +679,6 @@ def main(bank: Bank) -> None:
     if area == "Home":
         home(bank, latest, service)
     elif area is None:
-        st.subheader("Settings")
         tab = st.segmented_control("Settings area", ["Data & privacy", "Taxonomy"],
                                    default="Data & privacy", label_visibility="collapsed")
         if tab == "Taxonomy":
@@ -690,7 +728,6 @@ def main(bank: Bank) -> None:
         edit(bank, st.session_state["baseline"], st.session_state["editing"])
     else:
         with st.container(horizontal=True):
-            st.subheader("Question Bank")
             st.button("Add question", type="primary", on_click=go, args=("Question Bank", "Add question"))
             with st.popover("Import"):
                 for destination in ("Bulk import", "Historical recovery"):
@@ -701,62 +738,67 @@ def main(bank: Bank) -> None:
         with st.expander("Filters"):
             st.caption(" · ".join(f"{status} {sum(r['data']['status'] == status for r in latest)}"
                                   for status in STATUS))
+            boxes = st.columns(2)
             for k in ("status", "type", "topics", "assessment_format", "origin", "companies",
                       "tracks", "answer_format", "difficulty",
                       "skills", "techniques", "subtopics", "stories", "priority"):
-                filters[k] = st.selectbox(label(k), vocab.names(k, True) if k in FIELDS else options(rows, k), index=None, placeholder="All")
+                filters[k] = boxes[len(filters) % 2].selectbox(label(k), vocab.names(k, True) if k in FIELDS else options(rows, k), index=None, placeholder="All")
         found = {r["id"]: r for r in latest if matches(r["data"], query, filters)}
         st.caption("1 question" if len(found) == 1 else f"{len(found)} questions")
         if not found:
-            st.info("No matches. Clear filters or choose Add question above.")
+            st.info("No matches. Try a shorter search or clear a filter." if latest else "Start with a prompt. Add an answer now or return to your draft later.")
             return
         saved = st.session_state.pop("saved_question", None)
-        if saved in found:
-            st.session_state.library_question = saved
-        key = st.selectbox("Question", list(found), key="library_question",
-                           format_func=lambda k: f"{found[k]['data']['title']} · {k[:8]}")
-        history = [r for r in reversed(rows) if r["id"] == key]
-        number = st.selectbox("Revision history", [r["revision"] for r in history], key=key)
-        selected = history[-number]
-        historical_revision = number != found[key]["revision"]
-        if historical_revision:
-            st.info("Viewing an earlier revision. Select the latest revision to edit.")
-        controls = st.container(horizontal=True)
-        if controls.button("Edit question", disabled=historical_revision):
-            st.session_state.update(editing=found[key], baseline=rows)
-            st.rerun()
-        service = Practice(bank.db)
-        pending = service.session()
-        if pending:
-            if controls.button("Resume practice"):
+        if len(found) > 1:
+            listing, detail = st.columns([2, 3], gap="medium")
+        else:
+            listing, detail = st.container(), st.container()
+        with listing:
+            key = results(found, saved)
+        with detail:
+            history = [r for r in reversed(rows) if r["id"] == key]
+            with st.expander(f"Revision history · {len(history)}"):
+                number = st.selectbox("Revision history", [r["revision"] for r in history], key=key)
+            selected = history[-number]
+            historical_revision = number != found[key]["revision"]
+            if historical_revision:
+                st.info("Viewing an earlier revision. Select the latest revision to edit.")
+            controls = st.container(horizontal=True)
+            if controls.button("Edit question", disabled=historical_revision):
+                st.session_state.update(editing=found[key], baseline=rows)
+                st.rerun()
+            service = Practice(bank.db)
+            pending = service.session()
+            if pending:
+                if controls.button("Resume practice"):
+                    st.session_state.open_practice = True
+                    st.rerun()
+                st.caption("Finish or end your open session before starting another question.")
+            elif controls.button("Practice this question", type="primary",
+                                 disabled=historical_revision or selected["data"]["status"] != "Active",
+                                 help="Practice the latest active revision. Activate drafts by editing and adding a source."):
+                service.start("Mixed", {}, 1, question=key, revision=number)
                 st.session_state.open_practice = True
                 st.rerun()
-            st.caption("Finish or end your open session before starting another question.")
-        elif controls.button("Practice this question", type="primary",
-                             disabled=historical_revision or selected["data"]["status"] != "Active",
-                             help="Practice the latest active revision. Activate drafts by editing and adding a source."):
-            service.start("Mixed", {}, 1, question=key, revision=number)
-            st.session_state.open_practice = True
-            st.rerun()
-        if pending and pending["item"]["question"] == key and not pending["item"]["revealed"]:
-            st.caption("Hints and references are hidden while you work on this question.")
-            render(selected["data"]["prompt"])
-            return
-        if not pending and not historical_revision and selected["data"]["status"] == "Active":
-            if controls.button("Mock this question", help="Five-minute written rehearsal with communication ratings."):
-                launch(service, dict(mode="Mixed", question=key, revision=number), 5, 1)
-        if controls.button("Prepare answer", disabled=historical_revision):
-            st.session_state.prepare_next = key
-            st.rerun()
-        show(selected)
-        q = selected["data"]
-        if q.get("originals"):
-            with st.expander("Original import material"):
-                for original in q["originals"]:
-                    st.code(original, language=None)
-        for r in current(rows):
-            if r["id"] in q.get("links", []) or key in r["data"].get("links", []):
-                st.text(f"Related · {r['data']['title']} · {r['id'][:8]}")
+            if pending and pending["item"]["question"] == key and not pending["item"]["revealed"]:
+                st.caption("Hints and references are hidden while you work on this question.")
+                render(selected["data"]["prompt"])
+                return
+            if not pending and not historical_revision and selected["data"]["status"] == "Active":
+                if controls.button("Mock this question", help="Five-minute written rehearsal with communication ratings."):
+                    launch(service, dict(mode="Mixed", question=key, revision=number), 5, 1)
+            if controls.button("Prepare answer", disabled=historical_revision):
+                st.session_state.prepare_next = key
+                st.rerun()
+            show(selected)
+            q = selected["data"]
+            if q.get("originals"):
+                with st.expander("Original import material"):
+                    for original in q["originals"]:
+                        st.code(original, language=None)
+            for r in current(rows):
+                if r["id"] in q.get("links", []) or key in r["data"].get("links", []):
+                    st.text(f"Related · {r['data']['title']} · {r['id'][:8]}")
 
 
 def run() -> None:

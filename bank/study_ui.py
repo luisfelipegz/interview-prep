@@ -1,7 +1,7 @@
 """Study workspace. Never fetch resource links or render user-supplied Markdown."""
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 import streamlit as st
 from bank.analytics import read_history
 from bank.model import check
@@ -106,7 +106,9 @@ def graph(store: Study, edges: dict, areas: list) -> None:
     for key, e in edges.items():
         left, r = st.columns([4, 1])
         left.text(e["before"] + " → " + e["after"])
-        if r.button("Remove", key=key):
+        with r.popover("Remove"):
+            remove = st.button("Confirm removal", key=key)
+        if remove:
             store.remove_edge(key)
             st.rerun()
 
@@ -194,7 +196,7 @@ def activities(
             )
 
 
-def settings_form(previous: dict, questions: dict, start: date) -> tuple[dict, int]:
+def settings_form(previous: dict, questions: dict, start: date, plans: dict) -> tuple[dict, int]:
     with st.form("preferences" + str(start)):
         s = dict(minutes=st.number_input("Daily minutes", 5, 1440, previous["minutes"]))
         for k in ("topics", "tracks", "skills"):
@@ -214,7 +216,13 @@ def settings_form(previous: dict, questions: dict, start: date) -> tuple[dict, i
             s[k] = col.number_input(k.capitalize(), 0, 10, previous[k])
         s["timed"] = st.checkbox("Timed practice blocks", previous["timed"])
         days = st.selectbox("Days to generate", [1, 7])
+        existing = [i for i in range(7) if any(not task["done"] for task in
+                    plans.get((start + timedelta(days=i)).isoformat(), {}).get("tasks", []))]
+        confirmed = not existing or st.checkbox("Replace unfinished tasks within the selected days. Keep completed work.")
         if st.form_submit_button("Generate or replace unfinished tasks"):
+            if not confirmed and any(i < days for i in existing):
+                st.warning("Confirm replacement of unfinished tasks before generating this plan.")
+                return previous, 0
             s["interviews"] = []
             for line in lines.splitlines():
                 if not line.strip():
@@ -243,7 +251,7 @@ def planner(
     key = start.isoformat()
     plan = plans.get(key, {})
     with st.expander("Time and priorities", expanded=not plan):
-        settings, days = settings_form(plan.get("settings", defaults), questions, start)
+        settings, days = settings_form(plan.get("settings", defaults), questions, start, plans)
     if days:
         due = {k: c.due for k, c in service.cards().items()}
         updates = generate(
@@ -343,6 +351,13 @@ def study_page(db: sqlite3.Connection, current: list[dict]) -> None:
         ],
         horizontal=True,
     )
+    st.caption({
+        "Recommendations": "Choose one next step. Open an area to inspect the evidence and related resources.",
+        "Resource library": "Connect books, exercises and notes to the areas you want to practice.",
+        "Study plan": "Choose a time budget and priorities, then schedule reviews and focused work.",
+        "Prerequisites": "Record foundations to study before more advanced topics.",
+        "Activity history": "Log what you studied and check later independent attempts.",
+    }[section])
     edges = store.items("edge")
     if section == "Resource library":
         return library(store, questions, areas)
@@ -379,15 +394,15 @@ def study_page(db: sqlite3.Connection, current: list[dict]) -> None:
                 unseen.setdefault(label, key)
     query = st.text_input("Find an area or gap").casefold().strip()
     matches = [r for r in ranked if query in (r["area"] + " " + r["gap"]).casefold()]
-    page = st.number_input("Results page", 1, max(1, (len(matches) + 19) // 20), 1)
+    page = st.number_input("Results page", 1, (len(matches) + 19) // 20, 1) if len(matches) > 20 else 1
     for r in matches[20 * (page - 1) : 20 * page]:
         # Expander labels parse Markdown images. Keep imported labels in plain text.
         st.text(r["area"])
+        st.text(r["action"])
         with st.expander(
             ("Supported" if r["evidence"] else "Exploratory")
             + f" · {r['field']} · {r['gap']}"
         ):
-            st.text(r["action"])
             st.text(r["reason"] + " · " + r["error"])
             if r["evidence"]:
                 info = r["evidence"]

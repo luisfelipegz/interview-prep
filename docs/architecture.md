@@ -149,3 +149,11 @@ Each side is limited to 256 characters, 96 tokens, 12 levels of parentheses, deg
 Streamlit session state selects one of four workspaces and a local subview. Settings opens separately. Home reads the same UTC practice observations, FSRS workload and saved tasks as Progress. Attempt counts exclude skips and reveal-only exposures. Session recovery reads SQLite independently of the selected view.
 
 An automatic verdict allows rating a submitted answer without recording a solution reveal. Manual comparisons retain their reveal step. The practice view sends only a question ID to the bank editor. The editor loads the latest revision and saves through normal revision checks. Returning to practice preserves the pinned reference until an explicit restart. These changes require no storage migration.
+
+## Presentation and accessibility
+
+The Streamlit theme supplies typography, surfaces and widget defaults. The shared shell in `bank/ui.py` uses native sidebar buttons, Material icons, explicit current-page styling and keyboard focus. Only fixed styles go into HTML. Question titles in button labels are escaped, and Markdown previews retain the bank's image suppression. If Streamlit changes its DOM, check focus rings, column wrapping, navigation highlighting and overflow at phone widths.
+
+Search runs across current revisions before pagination. The selected ID locates a page of eight results. A new search falls back to the first match if needed. The editor, review and Home shortcuts reuse canonical IDs. No authored content is rewritten for presentation. Desktop comparisons have bounded scrolling panels, and narrower windows stack the response and solution. Recall bars use the existing distinct-question sample threshold and show the counts and Wilson intervals used by the detailed reports.
+
+Bulk review stays in session memory until approval. Historical review retains its private resumable staging area. Both show the current step. Archive, merge, plan replacement and restore actions require explicit confirmation when existing work is affected. No additional storage, migration, third-party assets or grading service is required.

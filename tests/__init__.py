@@ -13,7 +13,7 @@ def visit(app: AppTest, target: str) -> None:
         return
     area = {"Dashboard": "Home", "Study": "Progress", "Analytics": "Progress",
             "Interviews": "Practice"}.get(target, "Question Bank")
-    app.sidebar.radio[0].set_value(area).run()
+    press(area)
     if area == "Question Bank" and any(b.label == "Back to Question Bank" for b in app.button):
         press("Back to Question Bank")
     if target == "Study":

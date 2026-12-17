@@ -17,6 +17,40 @@ class Interface(unittest.TestCase):
         self.addCleanup(env.stop)
         self.app = AppTest.from_file("../app.py", default_timeout=10).run()
 
+    def test_browse_pages_with_shared_titles_and_safe_labels(self) -> None:
+        from bank.storage import data_home
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(data_home())
+        self.addCleanup(bank.db.close)
+        keys = [bank.save(dict(example(f"Synthetic item {i:02}"), title="![same](example)"))
+                for i in range(12)]
+        snapshot = bank.export()
+        app = self.app
+        visit(app, "Library")
+        self.assertFalse(app.sidebar.radio)
+        self.assertEqual(app.sidebar.button[-1].label, "Settings")
+        self.assertEqual(len([b for b in app.button if (b.key or "").startswith("pick")]), 8)
+        self.assertFalse(any("![" in b.label for b in app.button))
+        next(b for b in app.button if b.label == "Next").click().run()
+        app.button(key="pick"+keys[0]).click().run()
+        self.assertIn("Synthetic item 00", app.markdown[0].value)
+        app.text_input[0].input("item 11").run()
+        self.assertIn("Synthetic item 11", app.markdown[0].value)
+        self.assertEqual(snapshot, bank.export())
+
+    def test_settings_requires_confirmation_to_archive(self) -> None:
+        app = self.app
+        visit(app, "Taxonomy")
+        app.text_input[0].input("Synthetic topic")
+        next(b for b in app.button if b.label == "Apply category change").click().run()
+        next(s for s in app.selectbox if s.label == "Change").select("Archive").run()
+        self.assertTrue(next(b for b in app.button if b.label == "Apply category change").disabled)
+        next(c for c in app.checkbox if c.label.startswith("Confirm archive")).check().run()
+        self.assertFalse(next(b for b in app.button if b.label == "Apply category change").disabled)
+        self.assertFalse(app.exception)
+
     def test_workflow(self) -> None:
         app = self.app
         visit(app, "Add question")

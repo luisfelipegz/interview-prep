@@ -11,6 +11,7 @@ from bank.ingest import review_matches
 from bank.model import check
 from bank.store import Bank, current
 from bank.storage import save_export
+from bank.ui import steps
 
 
 def describe(doc: dict) -> str:
@@ -49,7 +50,7 @@ def source_picker(queue: Reviews) -> None:
             not relevant or doc.get("metadata") or RELEVANT.search(text)
         ):
             options[i] = f"{i + 1} · {describe(doc)}"
-    st.caption(f"{len(options)} matches. Turn off suggestions to see all records.")
+    st.caption(f"{len(options)} {'match' if len(options) == 1 else 'matches'}. Turn off suggestions to see all records.")
     selected = st.multiselect(
         "Conversations or partial records to review",
         list(options),
@@ -119,7 +120,8 @@ def batch_review(queue: Reviews, key: str, rows: list, editor: Callable) -> None
         st.warning(
             "The bank changed. Refresh to check matches and targets before reviewing again."
         )
-        if st.button("Refresh and reset approvals"):
+        confirm = st.checkbox("Clear previous approvals so I can check the updated bank")
+        if st.button("Refresh and reset approvals", disabled=not confirm):
             for item in items:
                 if item["action"] in APPROVED:
                     item.update(action="Pending", target="")
@@ -189,6 +191,7 @@ def batch_review(queue: Reviews, key: str, rows: list, editor: Callable) -> None
     st.caption(
         f"{len(items)} candidates · {pending} pending. Saved decisions survive restart. Editing resets approval."
     )
+    st.progress(1 - pending / max(1, len(items)), text=f"{len(items)-pending} of {len(items)} decisions saved")
     query = st.text_input("Find prompt, answer, source or ID").casefold()
     decision = st.selectbox("Show decisions", ["All", *DECISIONS])
     indexes = [
@@ -232,9 +235,15 @@ def batch_review(queue: Reviews, key: str, rows: list, editor: Callable) -> None
             format_func=lambda n: f"{n + 1} · {items[n]['data']['title']}",
         )
         item = items[i]
-        st.text(item["data"]["prompt"])
-        st.json(item["data"], expanded=False)
-        st.json(item["evidence"], expanded=False)
+        with st.container(border=True, key="question"):
+            st.text(item["data"]["prompt"])
+            for field, title in (("canonical", "Answer"), ("solution", "Explanation")):
+                if item["data"].get(field):
+                    st.caption(title + " · check before accepting")
+                    st.text(item["data"][field])
+        with st.expander("All fields and original evidence"):
+            st.json(item["data"], expanded=False)
+            st.json(item["evidence"], expanded=False)
         evidence_editor(item, save)
         if st.button("Edit candidate and sources"):
             state.history_edit_stamp = stamp
@@ -308,6 +317,8 @@ def batch_review(queue: Reviews, key: str, rows: list, editor: Callable) -> None
 
 def historical(bank: Bank, rows: list, editor: Callable) -> None:
     st.subheader("Historical recovery")
+    steps(3 if st.session_state.get("history_preview") else 2 if "history_batch" in st.session_state else 1,
+          ("Choose conversations", "Review individual candidates", "Verify approvals"))
     queue = Reviews(bank)
     state = st.session_state
     if "history_batch" not in state:
@@ -318,17 +329,18 @@ def historical(bank: Bank, rows: list, editor: Callable) -> None:
         return
     audits = queue.batches(True)
     if audits:
-        key = st.selectbox(
-            "Audit reports",
-            list(audits),
-            format_func=lambda k: audits[k][:19] + " · " + k[:8],
-        )
-        report = queue.audit(key)
-        st.write(report["totals"])
-        st.caption(f"Flagged for follow-up · {report['needs_review']}")
-        if st.button("Save private audit"):
-            saved = save_export(bank.folder, "history-audit", json.dumps(report, indent=2).encode())
-            st.success("Saved in private exports · " + saved.name)
+        with st.expander("Completed recovery reports"):
+            key = st.selectbox(
+                "Audit reports",
+                list(audits),
+                format_func=lambda k: audits[k][:19] + " · " + k[:8],
+            )
+            report = queue.audit(key)
+            st.write(report["totals"])
+            st.caption(f"Flagged for follow-up · {report['needs_review']}")
+            if st.button("Save private audit"):
+                saved = save_export(bank.folder, "history-audit", json.dumps(report, indent=2).encode())
+                st.success("Saved in private exports · " + saved.name)
     open_batches = queue.batches()
     if open_batches:
         key = st.selectbox(

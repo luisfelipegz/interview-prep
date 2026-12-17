@@ -359,4 +359,4 @@ class StudyTests(unittest.TestCase):
             click("Save day")
             click("Start practice block")
             self.assertTrue(self.service.session()["minutes"])
-            self.assertEqual(app.radio[0].value, "Practice")
+            self.assertEqual(app.button(key="route_on_school").label, "Practice")

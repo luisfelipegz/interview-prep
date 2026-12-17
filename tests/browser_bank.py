@@ -1,4 +1,5 @@
 """Run directly with optional Playwright and Chrome. Always uses a disposable bank."""
+import json
 import os
 from pathlib import Path
 import socket
@@ -9,7 +10,75 @@ import time
 from urllib.request import urlopen
 
 
-def exercise(url: str) -> None:
+def populate(root: Path, total: int) -> None:
+    """Exercise the public versioned import path on the temporary server's bank."""
+    from uuid import uuid4
+    from bank.store import Bank, current, envelope, now
+    from tests.test_bank import example
+
+    fields = ("Mathematics", "Coding", "Probability", "Statistics",
+              "Behavioral", "HR", "Research", "Conceptual")
+    bank = Bank(root)
+    try:
+        rows = []
+        for i in range(len(current(bank.rows())), total):
+            kind = fields[i % len(fields)]
+            title = f"Exercise {i:04d}"
+            q = dict(example(f"Synthetic {kind} exercise number {i:04d}?"),
+                     title=title, type=kind, topics=[kind])
+            rows.append(dict(id=str(uuid4()), revision=1, created=now(), data=q))
+        bank.merge(json.dumps(envelope(rows)).encode())
+        assert len(current(bank.rows())) == total
+    finally:
+        bank.db.close()
+
+
+def layouts(page, root: Path) -> None:
+    from playwright.sync_api import expect
+    sidebar = page.locator('[data-testid="stSidebar"]')
+    for total in (100, 1000):
+        populate(root, total)
+        page.reload()
+        bank = sidebar.locator(".st-key-route_off_local_library button")
+        bank.wait_for()
+        bank.focus()
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Tab")
+        assert bank.evaluate("el => document.activeElement === el && getComputedStyle(el).outlineStyle !== 'none'")
+        page.keyboard.press("Enter")
+        page.get_by_text(f"{total} questions", exact=True).wait_for()
+        page.get_by_text("Next", exact=True).click()
+        page.get_by_text(f"9–16 of {total}", exact=True).wait_for()
+        choices = page.locator(".st-key-results [class*=st-key-pick] button")
+        expect(choices).to_have_count(8)
+        expect(choices.nth(1)).to_contain_text(f"Exercise {total-10:04d}")
+        choices.nth(1).click()
+        page.get_by_text(f"Exercise {total-10:04d}", exact=True).wait_for()
+        for width in (1440, 1060, 768, 390):
+            page.set_viewport_size(dict(width=width, height=840))
+            page.wait_for_timeout(350)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.locator(".stMain").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        page.set_viewport_size(dict(width=1440, height=900))
+        search = page.get_by_role("textbox", name="Search", exact=True)
+        start = time.monotonic()
+        search.fill("exercise number 0016")
+        search.press("Enter")
+        page.get_by_text("1 question", exact=True).wait_for()
+        page.get_by_text("Exercise 0016", exact=True).wait_for()
+        print(f"{total} questions, search to result {time.monotonic()-start:.2f}s", flush=True)
+        page.get_by_text("Filters", exact=True).click()
+        category = page.get_by_role("combobox", name="Question type", exact=True)
+        category.scroll_into_view_if_needed()
+        page.wait_for_timeout(400)
+        category.click()
+        category.fill("Coding")
+        page.get_by_role("option", name="Coding", exact=True).click()
+        page.get_by_text("No matches.", exact=False).wait_for()
+        assert not page.locator('[data-testid="stException"]').count()
+
+
+def exercise(url: str, root: Path) -> None:
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as driver:
@@ -19,7 +88,10 @@ def exercise(url: str) -> None:
         page.goto(url)
 
         def click(name: str) -> None:
-            page.get_by_text(name, exact=True).first.click()
+            if name in ("Question Bank", "Home", "Practice", "Progress", "Settings"):
+                page.locator('[data-testid="stSidebar"]').get_by_text(name, exact=True).click()
+            else:
+                page.get_by_text(name, exact=True).first.click()
 
         def choose(label: str, value: str) -> None:
             field = page.get_by_role("combobox", name=label, exact=True).first
@@ -65,6 +137,7 @@ def exercise(url: str) -> None:
         page.get_by_role("option", name="Textbook", exact=True).click()
         click("Save question")
         page.locator(".katex").first.wait_for()
+        click("Sources and assessments · 2")
         page.get_by_text("Online Assessment", exact=False).last.wait_for()
         click("Filters")
         choose("Source origin", "Textbook")
@@ -74,6 +147,7 @@ def exercise(url: str) -> None:
         priority = page.get_by_label("Preparation priority", exact=True)
         priority.fill("Synthetic priority")
         click("Save question")
+        click("Classifications and preparation")
         page.get_by_text("Priority · Synthetic priority", exact=True).wait_for()
         click("Edit question")
         click("Advanced metadata · filled")
@@ -81,6 +155,11 @@ def exercise(url: str) -> None:
         click("Close editor · keep draft")
         click("Prepare answer")
         page.get_by_label("Variant title", exact=True).wait_for()
+        page.get_by_label("Variant title", exact=True).fill("Synthetic reflection")
+        choose("Interview type", "Behavioral")
+        page.get_by_label("Talking points", exact=True).fill("Explain how the synthetic team tested the result.")
+        click("Save answer")
+        page.get_by_text("Saved private revision.", exact=True).wait_for()
         click("Research preparation")
         page.get_by_text("Choose any bank question", exact=False).wait_for()
         click("Story bank")
@@ -110,6 +189,16 @@ def exercise(url: str) -> None:
                 page.get_by_text("-2", exact=True).wait_for()
                 page.get_by_text("Result", exact=True).first.wait_for()
                 page.get_by_text("My steps", exact=True).wait_for()
+                panels = page.locator('.st-key-comparison [data-testid="stColumn"]')
+                for width in (1440, 768, 390):
+                    page.set_viewport_size(dict(width=width, height=850))
+                    page.wait_for_timeout(350)
+                    left, right = (panels.nth(i).bounding_box() for i in range(2))
+                    if width < 900:
+                        assert right["y"] >= left["y"] + left["height"] - 1
+                    else:
+                        assert right["x"] > left["x"]
+                page.set_viewport_size(dict(width=1280, height=900))
                 assert page.locator(".katex").count() >= 3
                 assert not page.get_by_text("Self-rated correctness", exact=True).count()
                 assert not page.get_by_text("Reference · MISSING", exact=True).count()
@@ -175,6 +264,7 @@ def exercise(url: str) -> None:
         click("Practice")
         click("Start practice")
         choose("Confidence before help (1 low to 5 high)", "1")
+        click("More practice actions")
         click("Reveal without attempt")
         page.get_by_text("Assisted exposure.", exact=False).wait_for()
         click("Continue")
@@ -224,10 +314,35 @@ def exercise(url: str) -> None:
         click("Create backup")
         page.get_by_role("button", name="Restore", exact=True).first.wait_for()
         assert not page.locator('[data-testid="stException"]').count()
+        click("Taxonomy")
+        page.get_by_text("Manage categories", exact=True).wait_for()
+        click("Question Bank")
+        click("Import")
+        click("Historical recovery")
+        from tests.test_history import flat
+        sample = json.dumps([flat("What is the probability of heads?", "Answer: one half.")])
+        page.locator('input[type=file]').set_input_files(
+            {"name": "conversations.json", "mimeType": "application/json", "buffer": sample.encode()})
+        click("Scan locally")
+        page.get_by_text("1 match.", exact=False).wait_for()
+        conversations = page.get_by_role("combobox", name="Conversations or partial records to review")
+        conversations.scroll_into_view_if_needed()
+        page.wait_for_timeout(400)
+        conversations.click()
+        conversations.fill("Synthetic")
+        page.get_by_role("option").first.click()
+        page.keyboard.press("Escape")
+        click("Save selected records for private review")
+        page.get_by_text("Edit candidate and sources", exact=True).wait_for()
+        click("Close and resume later")
+        click("Resume review")
+        page.get_by_text("Edit candidate and sources", exact=True).wait_for()
+        layouts(page, root)
         browser.close()
 
 
 def main() -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     with tempfile.TemporaryDirectory() as root:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -249,7 +364,7 @@ def main() -> None:
                     time.sleep(0.1)
             else:
                 raise RuntimeError("Synthetic server failed to start")
-            exercise(url)
+            exercise(url, Path(root))
             print("Synthetic browser checks passed")
         finally:
             server.terminate()

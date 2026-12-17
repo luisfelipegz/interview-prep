@@ -85,7 +85,8 @@ def trends(rows: list, end: date, start: date) -> None:
             y_label="Correct (%)",
         )
     if table:
-        st.dataframe(table, hide_index=True)
+        with st.expander("Period totals and rolling estimates"):
+            st.dataframe(table, hide_index=True)
     st.markdown("#### Comparable unassisted performance")
     days = (end - start).days + 1
     span = days // 2
@@ -124,7 +125,7 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
     now = datetime.now(timezone.utc)
     all_rows, invalid = read_history(bank.db)
     st.subheader("Performance")
-    st.caption("Local practice history · UTC · based on the question revision you saw")
+    st.caption("Compare like with like. Select automatic or self-assessed grades for the dates below (UTC).")
     start_default = (
         min(all_rows[0].time.date(), now.date())
         if all_rows
@@ -171,7 +172,8 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
         st.warning(f"{invalid} invalid or undated records excluded across all history.")
     if not rows:
         st.info(
-            "No matching attempts. Check the dates, grading source and filters."
+            "No matching attempts. Check the dates, grading source and filters." if all_rows else
+            "Complete a practice review to see your first results. Skips and solution-only views do not count."
         )
     cols = st.columns(4)
     cols[0].metric("Attempts", m["attempts"])
@@ -186,46 +188,42 @@ def dashboard(bank: Bank, current: list[dict]) -> None:
         st.caption(
             f"Scored attempts missing help status · {m['unknown_help']} · missing confidence · {m['missing_confidence']}"
         )
-    if m["unique"] < MIN_N:
+    if rows and m["unique"] < MIN_N:
         st.warning(
             "Limited evidence. Fewer than five distinct questions. Use counts for now."
         )
-    st.caption(
-        "Latest eligible score per question in each row. Counts below five. Parentheses show descriptive 95% Wilson intervals. Partial is a miss. Unsure is unscored."
-    )
-    st.dataframe(
-        [
-            {"Measure": name, "Correct / scored": describe_rate(m[k])}
-            for k, name in [
-                ("First", "First exposure"),
-                ("Repeat", "Repeated recall"),
-                ("Transfer", "Transfer / variation"),
-                ("Unassisted", "Independent (no help)"),
-                ("Assisted", "Assisted"),
-                ("delayed", "Delayed recall · 30+ days"),
-            ]
-        ],
-        hide_index=True,
-    )
-    with st.expander("How to interpret these results"):
-        st.write(
-            "Independent and assisted rates use separate denominators, including unable attempts in their help group. Unknown help is excluded from both. A delayed repeat follows a correct result by at least 30 days without another non-skipped exposure. Missing follow-up is unknown. Timing includes only recorded seconds. The median uses the latest timed correct solve per question. Accuracy is never inferred from recall ratings."
+    with st.expander("Recall and confidence", expanded=m["unique"] >= MIN_N):
+        st.caption(
+            "Latest eligible score per question in each row. Counts below five. Parentheses show descriptive 95% Wilson intervals. Partial is a miss. Unsure is unscored."
         )
-    st.markdown("#### Confidence calibration")
-    st.caption(
-        "Observed correctness by self-reported confidence before hints or review. Legacy and post-review ratings are excluded. The 1–5 scale is ordinal. It is not a predicted probability."
-    )
-    if m["calibration"]:
-        st.dataframe(
-            [
-                {"Confidence": f"{k}/5", "Observed correct": describe_rate(v)}
-                for k, v in m["calibration"].items()
-            ],
-            hide_index=True,
+        for k, name in (("First", "First exposure"), ("Repeat", "Repeated recall"),
+                        ("Transfer", "Transfer / variation"), ("Unassisted", "Independent (no help)"),
+                        ("Assisted", "Assisted"), ("delayed", "Delayed recall · 30+ days")):
+            correct, total = m[k]
+            summary = f"{name} · {describe_rate(m[k])}"
+            if total >= MIN_N:
+                st.progress(correct / total, text=summary)
+            else:
+                st.caption(summary)
+        with st.expander("How to interpret these results"):
+            st.write(
+                "Independent and assisted rates use separate denominators, including unable attempts in their help group. Unknown help is excluded from both. A delayed repeat follows a correct result by at least 30 days without another non-skipped exposure. Missing follow-up is unknown. Timing includes only recorded seconds. The median uses the latest timed correct solve per question. Accuracy is never inferred from recall ratings."
+            )
+        st.markdown("#### Confidence calibration")
+        st.caption(
+            "Observed correctness by self-reported confidence before hints or review. Legacy and post-review ratings are excluded. The 1–5 scale is ordinal. It is not a predicted probability."
         )
-    else:
-        st.caption("No scored confidence pairs.")
-    st.markdown("#### Current FSRS workload")
+        if m["calibration"]:
+            st.dataframe(
+                [
+                    {"Confidence": f"{k}/5", "Observed correct": describe_rate(v)}
+                    for k, v in m["calibration"].items()
+                ],
+                hide_index=True,
+            )
+        else:
+            st.caption("No scored confidence pairs.")
+    st.markdown("#### Scheduled reviews")
     st.caption(
         "Active questions only. Uses current question filters and the live schedule, independent of dates, mode, exposure, assistance and grading."
     )

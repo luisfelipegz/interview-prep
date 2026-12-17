@@ -6,3 +6,17 @@ gatherUsageStats = false
 serverAddress = "127.0.0.1"
 [client]
 showErrorDetails = "none"
+toolbarMode = "viewer"
+
+[theme]
+base = "dark"
+baseRadius = "0.7rem"
+buttonRadius = "0.6rem"
+font = "sans serif"
+showWidgetBorder = true
+
+backgroundColor = "#10151e"
+secondaryBackgroundColor = "#1a2331"
+textColor = "#eff4fa"
+primaryColor = "#59d9bd"
+borderColor = "#384759"

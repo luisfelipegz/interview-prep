@@ -187,34 +187,35 @@ def answer_editor(
             default=old.get("stories", suggested),
             format_func=lambda k: label(stories[k]["data"], k),
         )
-        for col, (k, name) in zip(
-            st.columns(3),
-            [
-                ("track", "Career track"),
-                ("company", "Target company"),
-                ("audience", "Audience"),
-            ],
-        ):
-            data[k] = col.text_input(name, old.get(k, "")).strip()
-        st.caption(
-            "A target company is a practice preference. It does not establish the question's origin."
-        )
-        data["length"] = st.text_input(
-            "Desired response length",
-            old.get("length", ""),
-            placeholder="e.g. 90 seconds",
-        )
-        depths = [
-            "Unspecified",
-            "Brief summary",
-            "Technical explanation",
-            "Detailed research discussion",
-        ]
-        data["depth"] = st.selectbox(
-            "Explanation depth",
-            depths,
-            index=depths.index(old.get("depth") or depths[0]),
-        )
+        with st.expander("Audience, target and response length", expanded=bool(key)):
+            for col, (k, name) in zip(
+                st.columns(3),
+                [
+                    ("track", "Career track"),
+                    ("company", "Target company"),
+                    ("audience", "Audience"),
+                ],
+            ):
+                data[k] = col.text_input(name, old.get(k, "")).strip()
+            st.caption(
+                "A target company is a practice preference. It does not establish the question's origin."
+            )
+            data["length"] = st.text_input(
+                "Desired response length",
+                old.get("length", ""),
+                placeholder="e.g. 90 seconds",
+            )
+            depths = [
+                "Unspecified",
+                "Brief summary",
+                "Technical explanation",
+                "Detailed research discussion",
+            ]
+            data["depth"] = st.selectbox(
+                "Explanation depth",
+                depths,
+                index=depths.index(old.get("depth") or depths[0]),
+            )
         for field, name in (
             ("points", "Talking points"),
             ("response", "Full prepared answer"),
@@ -249,25 +250,26 @@ def mock_form(service: Practice, questions: dict, answers: dict) -> None:
     settings = {}
     with st.form("mock"):
         settings["mode"] = st.selectbox("Interview type", MODES, index=MODES.index("Mixed"))
-        for key, name, options in [
-            (
-                "track",
-                "Career track",
-                [v for q in pool for v in q["tracks"]]
-                + [a.get("track") for a in records],
-            ),
-            (
-                "company",
-                "Company or target",
-                [v for q in pool for v in companies(q)]
-                + [a.get("company") for a in records],
-            ),
-            ("difficulty", "Difficulty", [q["difficulty"] for q in pool]),
-            ("topic", "Topic", [v for q in pool for v in q["topics"]]),
-        ]:
-            settings[key] = st.selectbox(
-                name, sorted(set(filter(None, options))), index=None, placeholder="Any"
-            )
+        with st.expander("Focus on a role, company or topic"):
+            for key, name, options in [
+                (
+                    "track",
+                    "Career track",
+                    [v for q in pool for v in q["tracks"]]
+                    + [a.get("track") for a in records],
+                ),
+                (
+                    "company",
+                    "Company or target",
+                    [v for q in pool for v in companies(q)]
+                    + [a.get("company") for a in records],
+                ),
+                ("difficulty", "Difficulty", [q["difficulty"] for q in pool]),
+                ("topic", "Topic", [v for q in pool for v in q["topics"]]),
+            ]:
+                settings[key] = st.selectbox(
+                    name, sorted(set(filter(None, options))), index=None, placeholder="Any"
+                )
         settings["style"] = st.selectbox(
             "Prompt selection", ["Main", "Rotate variations", "Follow-ups"]
         )
@@ -304,12 +306,13 @@ def review(service: Practice) -> None:
     st.text(service.question(a)["prompt"])
     for key in ("variation", "audience", "answer", "why", "work", "feedback"):
         if a.get(key):
-            st.caption(key.title())
+            st.caption({"why": "Reasoning", "work": "Working notes"}.get(key, key.title()))
             st.text(a[key])
     st.text(
         f"{a['seconds']:.0f} s · pre-help confidence {a.get('pre_confidence') or 'unavailable'} · assisted {a['assisted']} · {a['grade'] or 'No overall rating'}"
     )
-    st.json(a.get("rubric_scores", {}))
+    for dimension, score in a.get("rubric_scores", {}).items():
+        st.text(f"{dimension} · {score}/5")
     if a.get("prepared"):
         with st.expander("Compared answer version"):
             st.json(service.prepared(a))
@@ -324,6 +327,14 @@ def interviews(db: sqlite3.Connection, rows: list[dict]) -> None:
     section = st.radio(
         "Interview preparation", SECTIONS, horizontal=True, key="interview_section"
     )
+    st.caption({
+        "Mock interview": "Rehearse a timed written interview. Review communication separately from technical recall.",
+        "Story bank": "Save one experience and connect it to several questions or competencies.",
+        "Prepared answers": "Draft a response for a specific audience. Standard solutions belong in Question Bank.",
+        "Research preparation": "Outline the question, method, evidence and limitations. Prepare for follow-ups.",
+        "Coverage": "Find competencies with few linked examples. Coverage reflects your story collection.",
+        "Response history": "Compare earlier rehearsals with the versions you used at the time.",
+    }[section])
     if section == "Mock interview":
         mock_form(service, questions, answers)
     elif section == "Story bank":
