@@ -7,12 +7,32 @@ from uuid import uuid4
 
 import streamlit as st
 
-# Keep the default shell independent of legacy imports and database initialization.
+# The default interface only reads the bank. Legacy initialization stays below.
 if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
+    from bank.storage import data_home
+    from bank.store import browse_questions
+    from bank.ui import display_title, preview_markdown, render
+
     st.set_page_config(page_title="Interview Prep")
     st.title("Interview Prep")
     st.write("A simple question bank for interview preparation.")
-    st.caption("Question Bank will be implemented next.")
+    st.header("Question Bank", anchor=False)
+    try:
+        questions = browse_questions(data_home())
+    except (OSError, ValueError, sqlite3.Error):
+        st.error("Could not read the question bank. Check the database location and permissions.")
+        st.stop()
+    if not questions:
+        st.caption("No questions yet.")
+    for question in questions:
+        title = display_title(question)
+        first, _, rest = question["prompt"].strip().partition("\n")
+        body = rest if rest.strip() and first.lstrip("# ").strip() == title else question["prompt"]
+        with st.container(border=True, gap="small"):
+            heading = preview_markdown(title, limit=len(title))
+            render(heading if "$$" in heading else f"**{heading}**")
+            if body.strip() != title:
+                render(preview_markdown(body))
     st.stop()
 
 from bank.model import (CONFIDENCE, FACETS, ORIGINS, STATUS, blank, facet, ANSWER_FORMATS, CONTEXT,

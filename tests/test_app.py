@@ -9,17 +9,79 @@ from tests import visit
 
 
 class DefaultInterface(unittest.TestCase):
-    def test_placeholder_without_storage(self) -> None:
-        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, INTERVIEW_PREP_HOME=home):
-            os.environ.pop("INTERVIEW_PREP_UI", None)
-            app = AppTest.from_file("../app.py", default_timeout=10).run()
-            self.assertFalse(app.exception)
-            self.assertFalse(app.error)
-            self.assertEqual([t.value for t in app.title], ["Interview Prep"])
-            self.assertEqual([m.value for m in app.markdown], ["A simple question bank for interview preparation."])
-            self.assertEqual([c.value for c in app.caption], ["Question Bank will be implemented next."])
-            self.assertFalse(app.button)
-            self.assertEqual(os.listdir(home), [])
+    def setUp(self) -> None:
+        from pathlib import Path
+
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.root = Path(home.name)
+        env = patch.dict(os.environ, INTERVIEW_PREP_HOME=home.name)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("INTERVIEW_PREP_UI", None)
+
+    def browse(self) -> AppTest:
+        app = AppTest.from_file("../app.py", default_timeout=10).run()
+        self.assertFalse(app.exception)
+        self.assertFalse(app.error)
+        self.assertEqual(app.title[0].value, "Interview Prep")
+        self.assertEqual(app.header[0].value, "Question Bank")
+        self.assertFalse(app.button)
+        self.assertFalse(app.text_input)
+        return app
+
+    def test_missing_bank_stays_missing(self) -> None:
+        self.assertEqual(self.browse().caption[0].value, "No questions yet.")
+        self.assertEqual(os.listdir(self.root), [])
+
+    def test_empty_and_populated_bank_are_read_only(self) -> None:
+        from contextlib import closing
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        path = self.root / "bank.sqlite3"
+        with closing(bank.db):
+            empty = path.read_bytes()
+            self.assertEqual(self.browse().caption[0].value, "No questions yet.")
+            self.assertEqual(path.read_bytes(), empty)
+            bank.save(dict(example("Old prompt"), title="Original"))
+            bank.save(dict(example("## Algebra\nFind the value."), title="## Algebra",
+                           canonical="Hidden answer"), bank.rows()[0])
+            bank.save(dict(example("Long prompt " * 25), title="Geometry", status="Draft"))
+        before = path.read_bytes()
+        app = self.browse()
+        description, title, long_preview, second, short_preview = [m.value for m in app.markdown]
+        self.assertEqual(description, "A simple question bank for interview preparation.")
+        self.assertEqual((title, second), ("**Geometry**", "**Algebra**"))
+        self.assertTrue(long_preview.endswith("…"))
+        self.assertLessEqual(len(long_preview), 180)
+        self.assertEqual(short_preview, "Find the value.")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_math_preview_keeps_markdown_and_complete_equations(self) -> None:
+        from contextlib import closing
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        prompt = "**Solve** " + r"\(x^2=4\)" + "\n\n" + r"\[x=\pm 2\]"
+        bank = Bank(self.root)
+        with closing(bank.db):
+            bank.save(dict(example(prompt), title="Squares"))
+        app = self.browse()
+        self.assertEqual(app.markdown[-1].value, "**Solve** $x^2=4$\n\n$$\nx=\\pm 2\n$$")
+        self.assertFalse(app.markdown[-1].allow_html)
+
+    def test_preview_boundaries(self) -> None:
+        from bank.ui import preview_markdown
+
+        for formula in (r"$\frac{12345}{67890}$", r"$$\frac{12345}{67890}$$"):
+            prefix = "word " * 34
+            self.assertEqual(preview_markdown(prefix + formula), prefix.rstrip() + "…")
+        long_math = "$" + "x+" * 100 + "y$"
+        self.assertEqual(preview_markdown(long_math + " more"), long_math + "…")
+        self.assertEqual(preview_markdown("Use `$x$` and $y$."), "Use `$x$` and $y$.")
+        self.assertEqual(preview_markdown("$$x^2$$"), "$$\nx^2\n$$")
 
 
 class Interface(unittest.TestCase):

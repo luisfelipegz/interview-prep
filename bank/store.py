@@ -1,6 +1,7 @@
 """Transactional history, portable snapshots and local recovery."""
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -88,6 +89,16 @@ def snapshot(db: sqlite3.Connection) -> bytes:
 
 def current(rows: list[dict]) -> list[dict]:
     return sorted({r["id"]: r for r in rows}.values(), key=lambda r: r["created"], reverse=True)
+
+
+def browse_questions(folder: Path) -> list[dict]:
+    """Read current revisions without creating a bank or running migrations."""
+    if not (folder / "bank.sqlite3").exists():
+        return []
+    path = database_path(private_directory(folder), "bank.sqlite3")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        return [row["data"] for row in current(read_rows(db))]
 
 
 def duplicates(rows: list[dict]) -> None:

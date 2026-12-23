@@ -170,3 +170,40 @@ def prompt(q: dict) -> None:
 def render(value: str) -> None:
     """Display local study material without enabling Markdown images or raw HTML."""
     st.markdown(value.replace("![", "!\u2063["), unsafe_allow_html=False)
+
+
+# Keep code literal and treat each complete equation as one preview unit.
+_PREVIEW_SPAN = re.compile(
+    r"(?P<literal>```.*?```|`[^`\n]*`|\\\$)"
+    r"|\$\$(?P<block>.*?)\$\$|\\\[(?P<bracket>.*?)\\\]"
+    r"|(?<!\$)\$(?P<inline>(?:\\.|[^$\\\n])+?)\$(?!\$)|\\\((?P<paren>.*?)\\\)",
+    re.DOTALL,
+)
+
+
+def preview_markdown(source: str, limit: int = 180) -> str:
+    """Keep Markdown line breaks and shorten only outside equations and code."""
+    source = source.strip()
+    parts = []
+    start = 0
+    for match in _PREVIEW_SPAN.finditer(source):
+        if match.start() >= limit:
+            break
+        if match.end() > limit and match.start() > limit // 2:
+            return "".join(parts) + source[start:match.start()].rstrip() + "…"
+        parts.append(source[start:match.start()])
+        if match.lastgroup == "literal":
+            parts.append(match.group())
+        else:
+            math = match[match.lastgroup].strip()
+            if match.lastgroup in ("block", "bracket"):
+                parts[-1] = parts[-1].rstrip("\n")
+                parts.append(f"\n\n$$\n{math}\n$$\n\n")
+            else:
+                parts.append(f"${math}$")
+        start = match.end()
+    if len(source) <= limit:
+        return ("".join(parts) + source[start:]).strip()
+    tail = source[start:limit - 1].rsplit(" ", 1)[0]
+    result = ("".join(parts) + tail).strip()
+    return result + ("\n\n…" if result.endswith(("$$", "```")) else "…")
