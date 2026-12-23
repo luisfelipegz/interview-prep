@@ -267,7 +267,7 @@ class Review(unittest.TestCase):
             approved(items)
 
     def test_streamlit_selection(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             visit(app, "Historical recovery")
 
@@ -299,7 +299,7 @@ class Review(unittest.TestCase):
 
     def test_review_edit_restart_and_redact(self) -> None:
         key = self.queue.create(extract("Prompt with a private phrase?", "Answer: 42"))
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             visit(app, "Historical recovery")
 

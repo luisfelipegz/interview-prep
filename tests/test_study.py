@@ -329,7 +329,7 @@ class StudyTests(unittest.TestCase):
         )
 
     def test_workspace(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.root)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.root)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Study")
 

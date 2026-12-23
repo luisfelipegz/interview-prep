@@ -71,7 +71,7 @@ class StorageBoundary(unittest.TestCase):
         self.assertEqual(list(self.checkout.iterdir()), [self.checkout / ".git"])
 
     def test_empty_app_and_private_import(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.folder)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.folder)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             self.assertFalse(app.exception)
             self.assertFalse(app.error)
@@ -179,7 +179,7 @@ class StorageBoundary(unittest.TestCase):
 
     def test_startup_error_hides_path(self) -> None:
         with patch.dict(
-            os.environ, INTERVIEW_PREP_HOME=str(self.checkout / "private-marker")
+            os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.checkout / "private-marker")
         ):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             self.assertFalse(app.exception)

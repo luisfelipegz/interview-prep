@@ -281,7 +281,7 @@ class Interviews(TestCase):
         self.assertEqual(len(self.store.latest("answer")), 1)
 
     def test_library_mock_keeps_research_separate(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Library")
             app.text_input[0].input("synthetic model check").run()
@@ -292,7 +292,7 @@ class Interviews(TestCase):
         self.assertIsNone(read_history(self.db)[0][0].success)
 
     def test_streamlit_story_and_mock(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Interviews")
 

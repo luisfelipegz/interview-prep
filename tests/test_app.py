@@ -8,11 +8,25 @@ from streamlit.testing.v1 import AppTest
 from tests import visit
 
 
+class DefaultInterface(unittest.TestCase):
+    def test_placeholder_without_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, INTERVIEW_PREP_HOME=home):
+            os.environ.pop("INTERVIEW_PREP_UI", None)
+            app = AppTest.from_file("../app.py", default_timeout=10).run()
+            self.assertFalse(app.exception)
+            self.assertFalse(app.error)
+            self.assertEqual([t.value for t in app.title], ["Interview Prep"])
+            self.assertEqual([m.value for m in app.markdown], ["A simple question bank for interview preparation."])
+            self.assertEqual([c.value for c in app.caption], ["Question Bank will be implemented next."])
+            self.assertFalse(app.button)
+            self.assertEqual(os.listdir(home), [])
+
+
 class Interface(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        env = patch.dict(os.environ, INTERVIEW_PREP_HOME=home.name)
+        env = patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=home.name)
         env.start()
         self.addCleanup(env.stop)
         self.app = AppTest.from_file("../app.py", default_timeout=10).run()

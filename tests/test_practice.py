@@ -211,7 +211,7 @@ class PracticeTests(unittest.TestCase):
     def test_library_start_protects_session_and_revision(self) -> None:
         with self.assertRaises(ValueError):
             self.p.start("Mixed", {}, 1, question=self.key, revision=2)
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             visit(app, "Library")
             next(b for b in app.button if b.label == "Practice this question").click().run()
@@ -227,7 +227,7 @@ class PracticeTests(unittest.TestCase):
             self.assertFalse(self.p.attempts())
 
     def test_ui(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             app.button(key="route_off_school").click().run()
 
@@ -273,7 +273,7 @@ class PracticeTests(unittest.TestCase):
         self.assertTrue(list(self.path.glob("snapshot-*")))
 
     def test_manual_verification_and_invalidation(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             visit(app, "Library")
             next(b for b in app.button if b.label == "Edit question").click().run()
@@ -385,7 +385,7 @@ class PracticeTests(unittest.TestCase):
         self.act("Compare")
         self.act("Rate", grade="Strong", rating="Good")
         self.bank.save(dict(self.q, solution="New reference"), self.bank.rows()[0])
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             app.button(key="route_off_school").click().run()
 

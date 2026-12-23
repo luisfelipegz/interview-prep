@@ -372,7 +372,7 @@ def main() -> None:
         server = subprocess.Popen(
             [sys.executable, "-m", "streamlit", "run", "app.py", "--server.headless=true",
              f"--server.port={port}", *theme], cwd=Path(__file__).resolve().parents[1],
-            env=dict(os.environ, INTERVIEW_PREP_HOME=root))
+            env=dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=root))
         try:
             for _ in range(100):
                 if server.poll() is not None:

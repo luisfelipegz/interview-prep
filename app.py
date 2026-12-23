@@ -1,10 +1,19 @@
 """Local question bank. Run from the repository root."""
 import json
+import os
 import sqlite3
 from typing import Any, Callable
 from uuid import uuid4
 
 import streamlit as st
+
+# Keep the default shell independent of legacy imports and database initialization.
+if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
+    st.set_page_config(page_title="Interview Prep")
+    st.title("Interview Prep")
+    st.write("A simple question bank for interview preparation.")
+    st.caption("Question Bank will be implemented next.")
+    st.stop()
 
 from bank.model import (CONFIDENCE, FACETS, ORIGINS, STATUS, blank, facet, ANSWER_FORMATS, CONTEXT,
                         markdown, matches)

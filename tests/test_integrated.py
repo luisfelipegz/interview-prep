@@ -301,7 +301,7 @@ class Integrated(TestCase):
                 for r in recommend(rows, {}, {}, {}, self.time.date())
             )
         )
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Study")
             self.assertFalse(app.error)

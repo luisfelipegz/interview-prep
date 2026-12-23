@@ -104,7 +104,7 @@ class Review(TestCase):
     def test_home_distinguishes_scheduled_and_submitted_work(self) -> None:
         self.bank.save(dict(self.q, solution="", answer_notes="", rubric=""))
         self.practice.start("Mixed", {}, 1)
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Dashboard")
             self.assertIn("Resume session", [b.label for b in app.button])
@@ -119,7 +119,7 @@ class Review(TestCase):
 
     def test_quick_review_without_reveal(self) -> None:
         key = self.bank.save(self.q)
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             self.assertEqual([b.label for b in app.sidebar.button[:-1]], ["Home", "Question Bank", "Practice", "Progress"])
             next(b for b in app.button if b.label == "Start practicing").click().run()
@@ -141,7 +141,7 @@ class Review(TestCase):
         self.assertIn(key, self.practice.cards())
 
     def test_capture_edit_and_preview_status(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Add question")
             app.text_area[0].input("Synthetic difference")
@@ -230,7 +230,7 @@ class Review(TestCase):
                 self.bank.save(dict(self.q, prompt="Synthetic " + label, canonical=expected, topics=[label]))
                 self.practice.start("Mixed", {"topics": label}, 1)
                 self.act("Submit", answer="1", why="Unrelated text", pre_confidence=3)
-                with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.home)):
+                with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
                     app = AppTest.from_file("../app.py", default_timeout=15).run()
                     self.assertIn(label, [w.value for w in app.warning])
                     self.assertNotIn(self.q["solution"], [m.value for m in app.markdown])

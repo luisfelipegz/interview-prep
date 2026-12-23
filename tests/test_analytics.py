@@ -346,7 +346,7 @@ class Analytics(unittest.TestCase):
             service.act(service.session(), "Submit", answer="Synthetic", pre_confidence=3)
             service.act(service.session(), "Compare")
             service.act(service.session(), "Rate", grade="Incorrect" if i < 2 else "Correct", rating="Good")
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Study")
             next(b for b in app.button if b.label == "Practice this area").click().run()
@@ -358,7 +358,7 @@ class Analytics(unittest.TestCase):
     def test_dashboard(self) -> None:
         for i in range(6):
             self.add(self.question(), 0, grade="Incorrect" if i < 2 else "Correct")
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Analytics")
             self.assertFalse(app.exception)
@@ -394,7 +394,7 @@ class Analytics(unittest.TestCase):
         p.start("Mixed", {}, 1)
         p.act(p.session(), "Submit", pre_confidence=3, answer="Private sample")
         p.act(p.session(), "Compare")
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             self.assertFalse(app.exception)
             self.assertNotIn("Self-rated correctness", [s.label for s in app.selectbox])
@@ -414,7 +414,7 @@ class Analytics(unittest.TestCase):
             self.assertEqual(metrics(self.rows())["First"], (0, 0))
 
     def test_sparse_dashboard_and_no_practice(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.path)):
+        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
             app = AppTest.from_file("../app.py", default_timeout=15).run()
             visit(app, "Analytics")
             self.assertFalse(app.exception)
