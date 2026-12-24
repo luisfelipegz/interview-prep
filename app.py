@@ -9,21 +9,108 @@ import streamlit as st
 
 # Legacy initialization stays below the minimal interface.
 if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
+    import random
     from bank.storage import data_home
     from contextlib import closing
     from bank.model import ValidationError, blank
     from bank.store import Bank, browse_questions
     from bank.ui import CARD_STYLE, classification_changes, display_title, filter_questions, plain, preview_markdown, render, statement_markdown
 
+    def start_cycle(prompts: dict[str, str], references: dict[str, dict[str, str]]) -> None:
+        """Shuffle the saved selection without reloading or changing its contents."""
+        order = list(prompts)
+        random.shuffle(order)
+        if len(order) > 1 and order == st.session_state.get("previous_flashcard_order"):
+            order[0], order[1] = order[1], order[0]
+        st.session_state.previous_flashcard_order = order
+        st.session_state.flashcard_session = dict(
+            prompts=prompts, order=order, index=0, references=references, revealed=False
+        )
+
     st.set_page_config(page_title="Interview Prep")
+    section = st.session_state.get("selected_section", "Question Bank")
+    st.sidebar.subheader("Interview Prep", anchor=False)
+    st.html("""
+        <style>
+        .st-key-study_nav button {
+            justify-content: flex-start;
+            padding-inline: 0.8rem;
+            color: inherit;
+            border: none;
+        }
+        .st-key-study_nav button :is(div, span) { justify-content: flex-start; }
+        .st-key-study_nav button:hover { color: inherit; }
+        </style>
+    """)
+    with st.sidebar.container(key="study_nav", gap="xsmall"):
+        for destination, icon in (("Question Bank", "menu_book"), ("Flashcard Mode", "layers")):
+            st.button(
+                destination, icon=f":material/{icon}:", width="stretch",
+                type="primary" if section == destination else "tertiary",
+                on_click=st.session_state.update, args=({"selected_section": destination},),
+            )
     st.title("Interview Prep")
-    st.write("A simple question bank for interview preparation.")
-    st.header("Question Bank", anchor=False)
+    if section == "Question Bank":
+        st.write("A simple question bank for interview preparation.")
+    st.header(section, anchor=False)
+    if section == "Flashcard Mode" and "flashcard_session" in st.session_state:
+        session = st.session_state.flashcard_session
+        index = session["index"]
+        order = session["order"]
+        if index >= len(order):
+            st.subheader("All questions reviewed!", anchor=False)
+            noun = "question" if len(order) == 1 else "questions"
+            st.write(f"You've completed all {len(order)} {noun} in this selection.")
+            with st.container(horizontal=True):
+                st.button("Reshuffle & Start Again", on_click=start_cycle,
+                          args=(session["prompts"], session["references"]))
+                st.button("End Flashcard Mode", on_click=st.session_state.pop, args=("flashcard_session", None))
+            st.stop()
+
+        progress, actions = st.columns([2, 3], vertical_alignment="center")
+        progress.subheader(f"Question {index + 1} of {len(order)}", anchor=False)
+        with actions.container(horizontal=True, horizontal_alignment="right"):
+            advance = "Finish Review →" if index == len(order) - 1 else "Next Question →"
+            st.button(advance, on_click=session.update, args=({"index": index + 1, "revealed": False},))
+            st.button("End Flashcard Mode", on_click=st.session_state.pop, args=("flashcard_session", None))
+        render(statement_markdown(session["prompts"][order[index]]))
+        references = session["references"][order[index]]
+        if references:
+            revealed = session["revealed"]
+            label = "Hide Solution & Answer" if revealed else "Reveal Solution & Answer"
+            st.button(label, on_click=session.update, args=({"revealed": not revealed},))
+            if revealed:
+                for heading, content in references.items():
+                    st.subheader(heading, anchor=False)
+                    render(statement_markdown(content))
+        st.stop()
+
     try:
         questions = browse_questions(data_home())
     except (OSError, ValueError, sqlite3.Error):
         st.error("Could not read the question bank. Check the database location and permissions.")
         st.stop()
+    if section == "Flashcard Mode":
+        st.write("Select the questions you want to review.")
+        matches = filter_questions(questions, "", scope="flashcards")
+        st.write(f"Matching questions: {len(matches)}")
+        if not matches:
+            st.caption("No matching questions.")
+        if st.button("Start Flashcards", type="primary", disabled=not matches) and matches:
+            # Keep the displayed card and its references on the same revision.
+            prompts = {key: row["data"]["prompt"] for key, row in matches.items()}
+            references = {}
+            for key, row in matches.items():
+                card = row["data"]
+                references[key] = {
+                    heading: card[field]
+                    for field, heading in (("solution", "Reference Solution"), ("canonical", "Reference Final Answer"))
+                    if (card.get(field) or "").strip()
+                }
+            start_cycle(prompts, references)
+            st.rerun()
+        st.stop()
+
     selected = questions.get(st.session_state.get("open_question_id"))
     if "editing_question" in st.session_state:
         # A new question has no previous revision.

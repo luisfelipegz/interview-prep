@@ -1,51 +1,12 @@
 # Interview Prep
 
-A local-first question bank, practice, analytics and adaptive study app for technical, research, behavioral and HR interviews. Bring your own material. An empty bank is a supported starting point.
+Interview Prep is a local-first study app with two sidebar destinations. **Question Bank** opens by default. **Flashcard Mode** lets you review a selection without recording performance.
 
 **Public software, private content.** This repository contains application code, migrations, documentation, safeguards and synthetic tests. Your questions, answers, stories, source excerpts, uploads, study material, practice history, reports and backups belong in private storage outside Git. The app does not require a GitHub login, a preloaded database, personal files or API keys. Each installation starts with its own empty local question bank.
 
 ## License and content rights
 
 The [MIT License](LICENSE) covers the public Interview Prep software and accompanying project documentation. User-provided questions and other private data are outside the software distribution and license. Creating, importing or exporting content grants no rights under this license to confidential assessment questions, interview notes or third-party materials. Their original terms and confidentiality obligations continue to apply.
-
-## Where to add an assessment question
-
-Use **Add question** for every prompt, including online assessments. A prompt alone saves a draft. To practice, choose **Active** and give a real source. You can save a solution without preparing an interview answer.
-
-For example, suppose a fictional probability problem appears in a book and later in a timed screening.
-
-1. Save the prompt once. Select **Quantitative**, topic **Probability** and expected answer **Derivation**. Add a textbook source and locator. Leave its assessment format blank.
-2. Open **Question Bank → Edit question → Add another source**. Set **Personal assessment** for a firsthand encounter, **Online Assessment** for the format, and record the role, date, company and supporting reference. Check **Evidence reviewed** after checking the claim. Add separate sources for other occurrences. Unknown dates and formats can stay blank.
-3. Enter the solution directly below the classifications. Expand **Hints and solution details** for alternatives and pitfalls. Use **Prepare answer** only if you want to rehearse a particular explanation. A variant title names that response, for example “Two-minute walkthrough”.
-4. Filter **Question Bank** by topic across sources or by reviewed company across formats. Selecting both a company and a format requires the same encounter. Source origin checks whether the question has that source anywhere. Search includes source references, roles and dates. **Taxonomy** manages assessment formats and question categories.
-5. In **Practice**, use **Flashcard recall** for brief answers, **Due** for scheduled cards or **Mixed** to vary topics. Set the time budget to zero for untimed work. A positive budget counts active response time and stops after the current response. Independent practice is a session activity. It never fills in a missing assessment format.
-
-## Finding your way
-
-- **Home** shows due reviews, today's recorded attempts, recent activity and the next unfinished study task. **Start practicing** starts up to five due questions, or a mixed session if none are due. An unfinished session takes precedence.
-- **Question Bank** opens search and editing. Expand **Filters** for category and source filters or open **Import** for bulk entry and historical recovery.
-- **Practice** offers timed and untimed queues, spaced repetition and **Mock interviews & preparation**. Open preparation for stories, prepared answers and research variants.
-- **Progress** opens Analytics. Select **Study** for recommendations, plans and resources, or **Review history** for completed sessions.
-- **Settings** at the foot of the sidebar contains data transfers, local privacy information and taxonomy management.
-
-The default theme is dark. For light mode, use the launch command below. Use Tab and Shift+Tab to move between controls and Enter or Space to activate a focused navigation button. Expand the sidebar on smaller screens.
-
-Home links the three most recently practiced questions to their latest bank entries. Bank results show eight titles at a time. Select a title to inspect the prompt, expand **Revision history** for previous versions and open **Sources and assessments** for provenance. Only the latest revision can be edited. Filters apply across the collection, including records outside the visible page.
-
-## Adaptive question entry
-
-The same editor handles **Add question** and **Edit question**. Select the expected answer format to override the layout suggested by the type. Change it back to unspecified to follow the type again. All fields remain available. A **filled** marker identifies collapsed sections containing data.
-
-| Layout | Main fields |
-|---|---|
-| Math and quantitative | Reference answer, Markdown/LaTeX ideal solution, topics and techniques |
-| Coding | Reference code in fenced Markdown, complexity summary, language skills and algorithm subtopics |
-| Behavioral and HR | Sample response, rubric, competencies and story keys |
-| Research and technical experience | Response outline, explanation, research topics, methods and project story keys |
-
-Switching layouts keeps the same stored values. For coding, the short answer holds the complexity summary and the solution holds the reference implementation. Use **Preview Markdown and math** to check rendering before saving. Code is displayed as text. **Advanced metadata** includes career tracks, difficulty, priority and target. Story keys are tags. Use **Story bank** for linked private projects and **Prepare answer** for named variants and follow-ups. Sample responses entered in the question editor travel with private question exports.
-
-Manual edits recover after navigation, refresh or restart. Reopen **Add question** or edit the same question revision. Text updates when you leave its field. Unsent keystrokes can be lost. Use one tab per editor. **Discard unsaved changes** clears the recovery copy. Recovery uses a separate local file named `entry-drafts.sqlite3` in the private data directory, outside question exports and bank backups. Save important work to the bank before backing up. Import reviews keep their own approval workflows.
 
 ## Install and launch
 
@@ -71,23 +32,24 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Open http://127.0.0.1:8501 if your browser does not open. Stop with Ctrl+C. Subsequent launches only need the last command from the checkout root. Use **Add question** to save a draft. Question Bank opens the saved question. When browsing earlier revisions, select the latest revision before editing. To practice, supply an actual source and mark the question Active.
+Open http://127.0.0.1:8501 if your browser does not open. Stop with Ctrl+C. Subsequent launches only need the last command from the checkout root. Choose **System**, **Light**, or **Dark** in the top-right menu.
 
-### Light appearance
+## Question Bank
 
-From the project root, these optional overrides apply to one launch.
+Choose **Add Question** and enter the question. The reference solution and final answer are optional. Markdown, LaTeX and fenced code blocks are supported. Expand **Optional Classification** to set a category, difficulty or company. Search existing company names or enter a new one. Saving creates a draft with a title derived from the first line. You can review it immediately in Flashcard Mode.
 
-```sh
-.venv/bin/python -m streamlit run app.py --theme.base=light \
-  --theme.backgroundColor='#fbfcfe' --theme.secondaryBackgroundColor='#edf2f7' \
-  --theme.textColor='#172538' --theme.primaryColor='#006b5e' --theme.borderColor='#c7d1de'
-```
+Search matches titles and full question statements as you type, ignoring case. Category, Difficulty and Company filters narrow the results together. A question must match every selection and the search text. Choose **All** to remove a filter and include unclassified questions for that field. Clear the search to remove the text restriction.
 
-### Your study day
+Open a card to read the complete question and available references. **Edit** lets you revise the content and classifications. Saving preserves the question ID and prior revisions. **Cancel** discards unsaved edits.
 
-**Settings → Data & privacy → Time zone** defaults to the browser zone, then the host zone if available, otherwise UTC. Choose an IANA name such as `America/Chicago` to keep a fixed study location. Your choice persists beside the bank. Local midnight determines the day for Home, progress filters, trends, study plans and due-date groups. Changing this setting can regroup old attempts. Recorded timestamps and elapsed review intervals stay intact, including through daylight saving changes. Existing date-only plans, activities and assessment dates keep their original dates.
+## Flashcard Mode
 
-**Due now** counts scheduled reviews. **Review pending** means you already submitted an answer and still need to finish the review. **Session in progress** resumes an unfinished question. Neither unfinished state requires a scheduled review to be due.
+1. Choose Category, Difficulty and Company. These filters are independent of Question Bank search and filters. The matching count updates as you select. **Start Flashcards** is available when at least one question matches.
+2. Start a randomized cycle. Each selected question appears once. Use **Reveal Solution & Answer** to see available references and **Hide Solution & Answer** to conceal them. The toggle appears only when a solution or final answer exists.
+3. **Next Question →** advances with references hidden. On the last card, **Finish Review →** opens the completion screen.
+4. **Reshuffle & Start Again** reuses the same selection and resets progress. With two or more cards, the new order differs from the preceding cycle. **End Flashcard Mode** returns to setup at any time and keeps the filters.
+
+Flashcard progress lives only in the current Streamlit session. Refreshing the browser can reset it. Flashcards do not write to SQLite or record attempts, grades, timing, statistics or scheduled reviews.
 
 ## Where private data lives
 
@@ -97,13 +59,67 @@ From the project root, these optional overrides apply to one launch.
 | Windows | `%LOCALAPPDATA%\Interview Prep\` under your user profile |
 | Linux | `$XDG_DATA_HOME/interview-prep/` or `~/.local/share/interview-prep/` |
 
-The app creates the directory and an empty SQLite bank automatically on first use. Existing macOS banks remain in place. Before launching, you can set **INTERVIEW_PREP_HOME** to a dedicated absolute path. For example, on macOS or Linux use `export INTERVIEW_PREP_HOME="$HOME/.private-interview-prep"`. In PowerShell use `$env:INTERVIEW_PREP_HOME = Join-Path $env:LOCALAPPDATA 'Interview Prep Private'`. Changing this setting selects a different bank. It does not copy or delete files. For an older non-macOS installation using the previous macOS-style folder, select that existing directory explicitly or restore a trusted backup.
+The simplified interface creates the SQLite bank when you first save a question. Existing macOS banks remain in place. Before launching, you can set **INTERVIEW_PREP_HOME** to a dedicated absolute path. For example, on macOS or Linux use `export INTERVIEW_PREP_HOME="$HOME/.private-interview-prep"`. In PowerShell use `$env:INTERVIEW_PREP_HOME = Join-Path $env:LOCALAPPDATA 'Interview Prep Private'`. Changing this setting selects a different bank. It does not copy or delete files. For an older non-macOS installation using the previous macOS-style folder, select that existing directory explicitly or restore a trusted backup.
 
-Use **Settings → Data & privacy → Privacy and local storage → Show private storage location** to check your active location. Paths inside the source tree or a detected Git checkout are refused even if ignored. On macOS and Linux the folder must be owned by you with no group or other permissions. Use a dedicated folder with mode 700. On Windows choose a local folder protected by your account's access controls. Do not use shared or cloud-synced storage. Each user should use a separate OS account or protected private folder.
+In the legacy interface, use **Settings → Data & privacy → Privacy and local storage → Show private storage location** to check your active location. Paths inside the source tree or a detected Git checkout are refused even if ignored. On macOS and Linux the folder must be owned by you with no group or other permissions. Use a dedicated folder with mode 700. On Windows choose a local folder protected by your account's access controls. Do not use shared or cloud-synced storage. Each user should use a separate OS account or protected private folder.
 
 The bank holds complete questions, revisions, practice sessions, attempts and scheduling history. A second database holds historical reviews and receipts. Backups live beside the bank. Explicit JSON, Markdown and audit exports go to the private `exports` subdirectory using generated names. Original documents and archives remain where you selected them. Keep those originals, screenshots, attachments and any separately saved reports outside the checkout too.
 
 **Privacy limits.** The files are plaintext. Use a protected account, device encryption and protected backups. Do not expose the Streamlit server to a network, use a hosted instance with personal content, or share a browser session. Local storage does not authorize retaining assessment questions or submitting them to an external AI service. Check your confidentiality and assessment agreements first. Omit restricted material. Use synthetic examples when reporting a bug. Automated redaction and Git checks can miss confidential text inside allowed files.
+
+## Legacy interface
+
+The original interface remains available for tracked practice, analytics, imports, backups and restoration. Both interfaces use the same private bank by default. Stop the running app before switching.
+
+On macOS or Linux, run `INTERVIEW_PREP_UI=legacy .venv/bin/python -m streamlit run app.py` for one launch. In PowerShell, set `$env:INTERVIEW_PREP_UI = 'legacy'` before launching and run `Remove-Item Env:INTERVIEW_PREP_UI` after stopping. Launch normally to return to the simplified interface.
+
+<details>
+<summary>Legacy workflows and controls</summary>
+
+## Where to add an assessment question
+
+Use **Add question** for every prompt, including online assessments. A prompt alone saves a draft. To practice, choose **Active** and give a real source. You can save a solution without preparing an interview answer.
+
+For example, suppose a fictional probability problem appears in a book and later in a timed screening.
+
+1. Save the prompt once. Select **Quantitative**, topic **Probability** and expected answer **Derivation**. Add a textbook source and locator. Leave its assessment format blank.
+2. Open **Question Bank → Edit question → Add another source**. Set **Personal assessment** for a firsthand encounter, **Online Assessment** for the format, and record the role, date, company and supporting reference. Check **Evidence reviewed** after checking the claim. Add separate sources for other occurrences. Unknown dates and formats can stay blank.
+3. Enter the solution directly below the classifications. Expand **Hints and solution details** for alternatives and pitfalls. Use **Prepare answer** only if you want to rehearse a particular explanation. A variant title names that response, for example “Two-minute walkthrough”.
+4. Filter **Question Bank** by topic across sources or by reviewed company across formats. Selecting both a company and a format requires the same encounter. Source origin checks whether the question has that source anywhere. Search includes source references, roles and dates. **Taxonomy** manages assessment formats and question categories.
+5. In **Practice**, use **Flashcard recall** for brief answers, **Due** for scheduled cards or **Mixed** to vary topics. Set the time budget to zero for untimed work. A positive budget counts active response time and stops after the current response. Independent practice is a session activity. It never fills in a missing assessment format.
+
+## Finding your way
+
+- **Home** shows due reviews, today's recorded attempts, recent activity and the next unfinished study task. **Start practicing** starts up to five due questions, or a mixed session if none are due. An unfinished session takes precedence.
+- **Question Bank** opens search and editing. Expand **Filters** for category and source filters or open **Import** for bulk entry and historical recovery.
+- **Practice** offers timed and untimed queues, spaced repetition and **Mock interviews & preparation**. Open preparation for stories, prepared answers and research variants.
+- **Progress** opens Analytics. Select **Study** for recommendations, plans and resources, or **Review history** for completed sessions.
+- **Settings** at the foot of the sidebar contains data transfers, local privacy information and taxonomy management.
+
+Use Tab and Shift+Tab to move between controls and Enter or Space to activate a focused navigation button. Expand the sidebar on smaller screens.
+
+Home links the three most recently practiced questions to their latest bank entries. Bank results show eight titles at a time. Select a title to inspect the prompt, expand **Revision history** for previous versions and open **Sources and assessments** for provenance. Only the latest revision can be edited. Filters apply across the collection, including records outside the visible page.
+
+## Adaptive question entry
+
+The same editor handles **Add question** and **Edit question**. Select the expected answer format to override the layout suggested by the type. Change it back to unspecified to follow the type again. All fields remain available. A **filled** marker identifies collapsed sections containing data.
+
+| Layout | Main fields |
+|---|---|
+| Math and quantitative | Reference answer, Markdown/LaTeX ideal solution, topics and techniques |
+| Coding | Reference code in fenced Markdown, complexity summary, language skills and algorithm subtopics |
+| Behavioral and HR | Sample response, rubric, competencies and story keys |
+| Research and technical experience | Response outline, explanation, research topics, methods and project story keys |
+
+Switching layouts keeps the same stored values. For coding, the short answer holds the complexity summary and the solution holds the reference implementation. Use **Preview Markdown and math** to check rendering before saving. Code is displayed as text. **Advanced metadata** includes career tracks, difficulty, priority and target. Story keys are tags. Use **Story bank** for linked private projects and **Prepare answer** for named variants and follow-ups. Sample responses entered in the question editor travel with private question exports.
+
+Manual edits recover after navigation, refresh or restart. Reopen **Add question** or edit the same question revision. Text updates when you leave its field. Unsent keystrokes can be lost. Use one tab per editor. **Discard unsaved changes** clears the recovery copy. Recovery uses a separate local file named `entry-drafts.sqlite3` in the private data directory, outside question exports and bank backups. Save important work to the bank before backing up. Import reviews keep their own approval workflows.
+
+### Your study day
+
+**Settings → Data & privacy → Time zone** defaults to the browser zone, then the host zone if available, otherwise UTC. Choose an IANA name such as `America/Chicago` to keep a fixed study location. Your choice persists beside the bank. Local midnight determines the day for Home, progress filters, trends, study plans and due-date groups. Changing this setting can regroup old attempts. Recorded timestamps and elapsed review intervals stay intact, including through daylight saving changes. Existing date-only plans, activities and assessment dates keep their original dates.
+
+**Due now** counts scheduled reviews. **Review pending** means you already submitted an answer and still need to finish the review. **Session in progress** resumes an unfinished question. Neither unfinished state requires a scheduled review to be due.
 
 ## Performance analytics
 
@@ -270,6 +286,8 @@ Use **Check database integrity** or **Check selected backup** for read-only SQLi
 - **Settings → Data & privacy → Save JSON** writes all questions and revisions including sources and private answer notes. This separate transfer path preserves identifiers and full history. Merge a trusted v1 through v4 snapshot into an empty or existing bank. Matching revisions are skipped. V2 includes the taxonomy. V3 supports assessment occurrences and expected answers. V4 preserves optional numeric tolerances. Conflicting taxonomy definitions abort the merge. Invalid history, conflicting revisions or duplicate prompts cancel the entire merge.
 - **Markdown** exports the latest versions, including archives, for reading. Treat Markdown as private and open it in a viewer that blocks external resources. Editing this file does not update SQLite.
 - **Create backup** saves a consistent snapshot beside the live database. Close other editing tabs before restoring. Select a snapshot, confirm replacement, and choose **Restore**. The previous bank is backed up first. To use an off-device backup, put a trusted snapshot-*.sqlite3 file in the private directory. If the live database cannot open, start with a fresh directory via INTERVIEW_PREP_HOME and restore there. Preserve the original files.
+
+</details>
 
 ## Development and publication checks
 

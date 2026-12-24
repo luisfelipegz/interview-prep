@@ -27,9 +27,248 @@ class DefaultInterface(unittest.TestCase):
         self.assertEqual(app.title[0].value, "Interview Prep")
         self.assertEqual(app.header[0].value, "Question Bank")
         self.assertEqual(app.button[0].label, "Add Question")
-        self.assertTrue(all(b.key.startswith("open_card_") for b in list(app.button)[1:]))
+        self.assertTrue(all(b.key.startswith("open_card_") for b in list(app.main.button)[1:]))
         self.assertEqual([field.label for field in app.text_input], ["Search questions"])
         return app
+
+    def test_flashcard_navigation_without_bank(self) -> None:
+        app = self.browse()
+        self.assertFalse(app.sidebar.radio)
+        self.assertEqual(app.sidebar.subheader[0].value, "Interview Prep")
+        self.assertEqual([b.label for b in app.sidebar.button], ["Question Bank", "Flashcard Mode"])
+        self.assertEqual([b.proto.icon for b in app.sidebar.button],
+                         [":material/menu_book:", ":material/layers:"])
+        self.assertEqual([b.proto.type for b in app.sidebar.button], ["primary", "tertiary"])
+        app.sidebar.button[1].click().run()
+        self.assertEqual([b.proto.type for b in app.sidebar.button], ["tertiary", "primary"])
+        self.assertEqual(app.header[0].value, "Flashcard Mode")
+        self.assertEqual([m.value for m in app.markdown],
+                         ["Select the questions you want to review.", "Matching questions: 0"])
+        self.assertEqual(app.caption[0].value, "No matching questions.")
+        self.assertEqual([b.label for b in app.main.button], ["Start Flashcards"])
+        self.assertTrue(app.button[0].disabled)
+        app.sidebar.button[0].click().run()
+        self.assertEqual(app.button[0].label, "Add Question")
+        self.assertEqual(os.listdir(self.root), [])
+
+    def test_flashcard_filters_are_independent_and_read_only(self) -> None:
+        from contextlib import closing
+        from bank.model import blank
+        from bank.store import Bank
+
+        bank = Bank(self.root)
+        with closing(bank.db):
+            for title, category, difficulty, company in [
+                ("Trees", "Coding", "Hard", "Atlas"),
+                ("Lists", "Coding", "Easy", "Other"),
+                ("Coins", "Probability", "Hard", "ATLAS"),
+                ("Unclassified", "", "", ""),
+            ]:
+                bank.save(dict(blank(), title=title, prompt=title, category=category,
+                               difficulty=difficulty, company=company))
+        path = self.root / "bank.sqlite3"
+        before = path.read_bytes()
+        app = self.browse()
+        app.text_input[0].set_value("Lists")
+        app.selectbox[1].select("Easy").run()
+        app.sidebar.button[1].click().run()
+        self.assertEqual([b.label for b in app.selectbox], ["Category", "Difficulty", "Company"])
+        self.assertEqual([b.value for b in app.selectbox], ["All"] * 3)
+        self.assertEqual(app.selectbox[2].options, ["All", "Atlas", "Other"])
+        self.assertFalse(app.text_input)
+        self.assertEqual(app.markdown[-1].value, "Matching questions: 4")
+        for category, difficulty, company, count in [
+            ("Coding", "All", "All", 2), ("All", "Hard", "All", 2),
+            ("All", "All", "Atlas", 2), ("Coding", "Hard", "Other", 0),
+            ("Coding", "Hard", "Atlas", 1),
+        ]:
+            for box, value in zip(app.selectbox, (category, difficulty, company)):
+                box.select(value)
+            app.run()
+            self.assertEqual(app.markdown[-1].value, f"Matching questions: {count}")
+            self.assertEqual([c.value for c in app.caption], [] if count else ["No matching questions."])
+            self.assertEqual(app.button[0].disabled, count == 0)
+        app.sidebar.button[0].click().run()
+        self.assertEqual(app.text_input[0].value, "Lists")
+        self.assertEqual(app.selectbox[1].value, "Easy")
+        app.button[1].click().run()
+        self.assertEqual([b.label for b in app.main.button], ["Back to Question Bank", "Edit"])
+        app.sidebar.button[1].click().run()
+        self.assertEqual([b.value for b in app.selectbox], ["Coding", "Hard", "Atlas"])
+        self.assertEqual(app.markdown[-1].value, "Matching questions: 1")
+        app.main.button[0].click().run()
+        self.assertEqual(app.main.subheader[0].value, "Question 1 of 1")
+        self.assertEqual(app.markdown[0].value, "Trees")
+        self.assertFalse(app.selectbox)
+        app.main.button[0].click().run()
+        self.assertEqual(app.main.subheader[0].value, "All questions reviewed!")
+        self.assertEqual(app.markdown[0].value, "You've completed all 1 question in this selection.")
+        self.assertEqual([b.label for b in app.main.button], ["Reshuffle & Start Again", "End Flashcard Mode"])
+        app.main.button[0].click().run()
+        self.assertEqual(app.main.subheader[0].value, "Question 1 of 1")
+        self.assertEqual(app.markdown[0].value, "Trees")
+        app.main.button[1].click().run()
+        self.assertNotIn("flashcard_session", app.session_state)
+        self.assertEqual([b.value for b in app.selectbox], ["Coding", "Hard", "Atlas"])
+        self.assertEqual(app.markdown[-1].value, "Matching questions: 1")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_flashcard_order_rendering_and_restart(self) -> None:
+        from contextlib import closing
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        prompts = {}
+        with closing(bank.db):
+            for number in range(3):
+                prompt = f"**Problem {number}** " + r"\(x\)" + "\n\n$$\nx^2=4\n$$\n\n```python\nx = 2\n```"
+                key = bank.save(dict(example(prompt), category="Mathematics",
+                                     solution="Hidden solution", canonical="Hidden answer"))
+                prompts[key] = prompt
+            bank.save(dict(example("Excluded"), category="Coding"))
+        path = self.root / "bank.sqlite3"
+        before = path.read_bytes()
+        app = self.browse()
+        app.sidebar.button[1].click().run()
+        app.selectbox[0].select("Mathematics").run()
+        previous = None
+        # Force a repeated shuffle to exercise the collision fallback.
+        with patch("random.shuffle", side_effect=lambda ids: ids.reverse()) as shuffle:
+            for _ in range(2):
+                app.main.button[0].click().run()
+                session = app.session_state["flashcard_session"]
+                order = list(session["order"])
+                self.assertCountEqual(order, prompts.keys())
+                self.assertNotEqual(order, previous)
+                previous = order
+                self.assertEqual(session["prompts"], prompts)
+                self.assertEqual(app.main.subheader[0].value, "Question 1 of 3")
+                expected = prompts[order[0]].replace(r"\(x\)", "$x$")
+                self.assertEqual([m.value for m in app.markdown], [expected])
+                self.assertEqual([b.label for b in app.main.button], ["Next Question →", "End Flashcard Mode", "Reveal Solution & Answer"])
+                app.main.button[2].click().run()
+                self.assertEqual([m.value for m in app.markdown], [expected, "Hidden solution", "Hidden answer"])
+                app.run()
+                self.assertEqual(app.session_state["flashcard_session"]["order"], order)
+                app.main.button[1].click().run()
+                self.assertEqual(app.selectbox[0].value, "Mathematics")
+            self.assertEqual(shuffle.call_count, 2)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_flashcard_cycle_and_early_exit(self) -> None:
+        from contextlib import closing
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        with closing(bank.db):
+            prompts = {bank.save(dict(example(name), solution="Steps " + name, canonical="Key " + name,
+                                      category="Coding")): name for name in ("Trees", "Lists", "Graphs")}
+            bank.save(dict(example("Excluded"), category="Probability"))
+        path = self.root / "bank.sqlite3"
+        before = path.read_bytes()
+        app = self.browse()
+        app.sidebar.button[1].click().run()
+        app.selectbox[0].select("Coding").run()
+        for limit in (2, 3):
+            app.main.button[0].click().run()
+            order = list(app.session_state["flashcard_session"]["order"])
+            self.assertCountEqual(order, prompts.keys())
+            for index, key in enumerate(order[:limit]):
+                name = prompts[key]
+                self.assertEqual(app.main.subheader[0].value, f"Question {index + 1} of 3")
+                self.assertEqual(app.session_state["flashcard_session"]["order"], order)
+                self.assertEqual([m.value for m in app.markdown], [name])
+                self.assertEqual([b.label for b in app.main.button],
+                                 ["Finish Review →" if index == 2 else "Next Question →",
+                                  "End Flashcard Mode", "Reveal Solution & Answer"])
+                app.main.button[2].click().run()
+                self.assertEqual([m.value for m in app.markdown], [name, "Steps " + name, "Key " + name])
+                if limit == 2 and index == 1:
+                    app.main.button[1].click().run()
+                    break
+                app.main.button[0].click().run()
+            else:
+                self.assertEqual(app.main.subheader[0].value, "All questions reviewed!")
+                self.assertEqual([b.label for b in app.main.button], ["Reshuffle & Start Again", "End Flashcard Mode"])
+                self.assertEqual([m.value for m in app.markdown], ["You've completed all 3 questions in this selection."])
+                # Simulate a shuffle returning the previous order.
+                with patch("random.shuffle", side_effect=lambda ids: ids.__setitem__(slice(None), order)) as shuffle:
+                    app.main.button[0].click().run()
+                    shuffle.assert_called_once()
+                restarted = app.session_state["flashcard_session"]
+                self.assertNotEqual(restarted["order"], order)
+                self.assertCountEqual(restarted["order"], order)
+                self.assertEqual(restarted["prompts"], prompts)
+                self.assertEqual(app.main.subheader[0].value, "Question 1 of 3")
+                self.assertFalse(restarted["revealed"])
+                for key in restarted["order"]:
+                    self.assertEqual([m.value for m in app.markdown], [prompts[key]])
+                    app.main.button[0].click().run()
+                self.assertEqual(app.main.subheader[0].value, "All questions reviewed!")
+                app.main.button[1].click().run()
+            self.assertNotIn("flashcard_session", app.session_state)
+            self.assertEqual(app.selectbox[0].value, "Coding")
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_flashcard_reference_visibility(self) -> None:
+        import json
+        from bank.model import blank
+        from bank.store import Bank
+
+        bank = Bank(self.root)
+        self.addCleanup(bank.db.close)
+        prompt = "Find the result."
+        data = dict(blank(), prompt=prompt, title="Example")
+        key = bank.save(data)
+        path = self.root / "bank.sqlite3"
+        steps = "**Steps** " + r"\(x\)" + "\n\n```python\nx = 2\n```"
+        rendered = steps.replace(r"\(x\)", "$x$")
+        solution, answer = "Reference Solution", "Reference Final Answer"
+        for fields, headings, content in [
+            (dict(solution=steps, canonical=r"\[x=2\]"), [solution, answer], [rendered, "$$\nx=2\n$$"]),
+            (dict(solution=steps), [solution], [rendered]),
+            (dict(solution="  ", canonical="0"), [answer], ["0"]),
+            ({}, [], []),
+            (dict(solution=None, canonical=None), [], []),
+            (dict(solution="", canonical=" \n\t"), [], []),
+        ]:
+            with self.subTest(fields=fields):
+                record = data.copy()
+                record.pop("solution")
+                with bank.db:
+                    bank.db.execute("UPDATE revisions SET data=? WHERE id=?", (json.dumps(record | fields), key))
+                before = path.read_bytes()
+                app = self.browse()
+                app.sidebar.button[1].click().run()
+                app.main.button[0].click().run()
+                buttons = ["Finish Review →", "End Flashcard Mode"]
+                if headings:
+                    buttons.append("Reveal Solution & Answer")
+                self.assertEqual([b.label for b in app.main.button], buttons)
+                self.assertEqual([m.value for m in app.markdown], [prompt])
+                self.assertEqual([h.value for h in app.main.subheader], ["Question 1 of 1"])
+                def check_header() -> None:
+                    left, right = app.main.get("column")
+                    self.assertEqual(left.subheader[0].value, "Question 1 of 1")
+                    self.assertEqual([b.label for b in right.button], ["Finish Review →", "End Flashcard Mode"])
+
+                check_header()
+                if headings:
+                    app.main.button[2].click().run()
+                    check_header()
+                    self.assertEqual(app.main.button[2].label, "Hide Solution & Answer")
+                    self.assertEqual([h.value for h in app.main.subheader], ["Question 1 of 1", *headings])
+                    self.assertEqual([m.value for m in app.markdown], [prompt, *content])
+                    app.main.button[2].click().run()
+                    check_header()
+                    self.assertEqual([b.label for b in app.main.button], buttons)
+                    self.assertEqual([m.value for m in app.markdown], [prompt])
+                    self.assertEqual(len(app.main.subheader), 1)
+                app.main.button[1].click().run()
+                self.assertEqual(app.main.button[0].label, "Start Flashcards")
+                self.assertEqual(path.read_bytes(), before)
 
     def test_live_search_only_matches_titles_and_full_prompts(self) -> None:
         from contextlib import closing
@@ -50,7 +289,7 @@ class DefaultInterface(unittest.TestCase):
             with self.subTest(query=query):
                 app.text_input[0].set_value(query).run()
                 self.assertFalse(app.exception)
-                self.assertCountEqual([b.key for b in list(app.button)[1:]],
+                self.assertCountEqual([b.key for b in list(app.main.button)[1:]],
                                       ["open_card_" + key for key in expected])
                 self.assertEqual([c.value for c in app.caption], [] if expected else ["No matching questions."])
         self.assertEqual([m.value for m in app.markdown], cards)
@@ -76,7 +315,7 @@ class DefaultInterface(unittest.TestCase):
 
         def cards(*keys: str) -> None:
             self.assertFalse(app.exception)
-            self.assertCountEqual([b.key for b in list(app.button)[1:]], ["open_card_" + k for k in keys])
+            self.assertCountEqual([b.key for b in list(app.main.button)[1:]], ["open_card_" + k for k in keys])
 
         self.assertEqual([box.label for box in app.selectbox], ["Category", "Difficulty", "Company"])
         self.assertEqual([box.value for box in app.selectbox], ["All"] * 3)
@@ -121,7 +360,7 @@ class DefaultInterface(unittest.TestCase):
         app = self.browse()
         for index, value in [(0, "Statistics"), (2, "Example B")]:
             app.selectbox[index].select(value).run()
-            self.assertEqual([b.key for b in list(app.button)[1:]], ["open_card_" + key])
+            self.assertEqual([b.key for b in list(app.main.button)[1:]], ["open_card_" + key])
             app.selectbox[index].select("All").run()
 
     def add_form(self) -> AppTest:
@@ -129,7 +368,7 @@ class DefaultInterface(unittest.TestCase):
         app.button[0].click().run()
         self.assertEqual([a.label for a in app.text_area],
                          ["Question", "Reference solution", "Reference final answer"])
-        self.assertEqual([b.label for b in app.button], ["Save Question", "Cancel"])
+        self.assertEqual([b.label for b in app.main.button], ["Save Question", "Cancel"])
         return app
 
     def test_add_prompt_only(self) -> None:
@@ -146,7 +385,7 @@ class DefaultInterface(unittest.TestCase):
         self.assertEqual(row["data"]["status"], "Draft")
         self.assertEqual(app.markdown[-1].value, "**What is acceleration?**")
         app.button(key="open_card_" + row["id"]).click().run()
-        self.assertEqual([h.value for h in app.subheader], ["Question"])
+        self.assertEqual([h.value for h in app.main.subheader], ["Question"])
 
     def enter_company(self, app: AppTest, name: str) -> None:
         # AppTest serializes only listed options. Simulate the browser's created option.
@@ -317,7 +556,7 @@ class DefaultInterface(unittest.TestCase):
         app = self.browse()
         cards = [m.value for m in app.markdown]
         app.button(key="open_card_" + key).click().run()
-        self.assertEqual([b.label for b in app.button], ["Back to Question Bank", "Edit"])
+        self.assertEqual([b.label for b in app.main.button], ["Back to Question Bank", "Edit"])
         self.assertEqual([m.value for m in app.markdown], [cards[0], prompt, "Secret steps", "Secret key"])
         app.button[0].click().run()
         self.assertEqual([m.value for m in app.markdown], cards)
@@ -359,9 +598,9 @@ class DefaultInterface(unittest.TestCase):
                 app = self.browse()
                 app.button(key="open_card_" + key).click().run()
                 self.assertFalse(app.exception)
-                self.assertEqual([h.value for h in app.subheader], ["Question", *headings])
+                self.assertEqual([h.value for h in app.main.subheader], ["Question", *headings])
                 self.assertEqual([m.value for m in app.markdown][1:], [prompt, *content])
-                self.assertEqual([b.label for b in app.button], ["Back to Question Bank", "Edit"])
+                self.assertEqual([b.label for b in app.main.button], ["Back to Question Bank", "Edit"])
                 self.assertEqual(bank.rows(), before)
 
     def editor(self):

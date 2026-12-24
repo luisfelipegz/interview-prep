@@ -212,7 +212,10 @@ def preview_markdown(source: str, limit: int = 180) -> str:
 # Overlay a native, keyboard-accessible button without altering the preview layout.
 CARD_STYLE = """
 <style>
-[class*="st-key-bank_card_"] {position: relative}
+[class*="st-key-bank_card_"] {
+  position: relative;
+  background-color: color-mix(in srgb, currentColor 4%, transparent);
+}
 [class*="st-key-open_card_"] {position: absolute !important; inset: 0; z-index: 1; height: 100% !important}
 [class*="st-key-open_card_"] .stButton,
 [class*="st-key-open_card_"] button {width: 100%; height: 100%; opacity: 0}
@@ -241,7 +244,7 @@ CLASSIFICATIONS = (
 )
 
 
-def filter_questions(questions: dict[str, dict], query: str) -> dict[str, dict]:
+def filter_questions(questions: dict[str, dict], query: str, *, scope: str = "bank") -> dict[str, dict]:
     """Filter current revisions in memory, keeping choices independent of search results."""
     def companies(data: dict) -> list[str]:
         # An explicit choice (including clearing) overrides legacy source associations.
@@ -258,7 +261,7 @@ def filter_questions(questions: dict[str, dict], query: str) -> dict[str, dict]:
     selections = []
     fields = (*CLASSIFICATIONS, ("company", sorted(names.values(), key=str.casefold)))
     for column, (field, options) in zip(columns, fields):
-        key = "bank_filter_" + field
+        key = f"{scope}_filter_{field}"
         # Disambiguate a company literally named "All" from the reset option.
         choices = {"All": ""}
         for name in options:

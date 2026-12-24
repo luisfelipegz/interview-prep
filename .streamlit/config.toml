@@ -15,8 +15,26 @@ buttonRadius = "0.6rem"
 font = "sans serif"
 showWidgetBorder = true
 
-backgroundColor = "#10151e"
-secondaryBackgroundColor = "#1a2331"
-textColor = "#eff4fa"
-primaryColor = "#59d9bd"
-borderColor = "#384759"
+[theme.dark]
+backgroundColor = "#121212"
+secondaryBackgroundColor = "#262626"
+textColor = "#ededed"
+primaryColor = "#595959"
+borderColor = "#404040"
+
+[theme.light]
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f2f2f2"
+textColor = "#242424"
+primaryColor = "#494949"
+borderColor = "#d6d6d6"
+
+[theme.dark.sidebar]
+backgroundColor = "#191919"
+textColor = "#ededed"
+primaryColor = "#353535"
+
+[theme.light.sidebar]
+backgroundColor = "#f7f7f7"
+textColor = "#242424"
+primaryColor = "#e2e2e2"
