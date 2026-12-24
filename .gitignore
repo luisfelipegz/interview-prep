@@ -9,6 +9,9 @@
 !/docs/architecture.md
 !/docs/data-model.md
 !/docs/roadmap.md
+!/docs/setup.md
+!/docs/user-guide.md
+!/docs/maintenance.md
 
 # Keep these excluded when source directories are added.
 .env*
