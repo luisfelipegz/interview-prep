@@ -71,12 +71,12 @@ class StorageBoundary(unittest.TestCase):
         self.assertEqual(list(self.checkout.iterdir()), [self.checkout / ".git"])
 
     def test_empty_app_and_private_import(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.folder)):
+        with patch.dict(os.environ, INTERVIEW_PREP_HOME=str(self.folder)):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
             self.assertFalse(app.exception)
             self.assertFalse(app.error)
-            self.assertTrue(app.info)
-            self.assertTrue((self.folder / "bank.sqlite3").is_file())
+            self.assertEqual(app.caption[0].value, "No questions yet.")
+            self.assertFalse((self.folder / "bank.sqlite3").exists())
         bank = self.bank()
         self.assertEqual(bank.rows(), [])
         with patch(
@@ -179,9 +179,13 @@ class StorageBoundary(unittest.TestCase):
 
     def test_startup_error_hides_path(self) -> None:
         with patch.dict(
-            os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.checkout / "private-marker")
+            os.environ, INTERVIEW_PREP_HOME=str(self.checkout / "private-marker")
         ):
             app = AppTest.from_file("../app.py", default_timeout=10).run()
+            self.assertFalse(app.exception)
+            next(b for b in app.button if b.label == "Add Question").click().run()
+            app.text_area[0].input("Synthetic local question")
+            next(b for b in app.button if b.label == "Save Question").click().run()
             self.assertFalse(app.exception)
             self.assertTrue(app.error)
             self.assertNotIn("private-marker", app.error[0].value)

@@ -339,7 +339,6 @@ def candidate(
     answer: str,
     generated: bool,
     reconstructed: bool,
-    struggle: bool,
 ) -> dict:
     meta = doc.get("metadata", {})
     source = origin(prompt, generated, meta)
@@ -376,17 +375,6 @@ def candidate(
     evidence.update(
         turns=turns, attribution=source, wording=wording, flags=flags, metadata=meta
     )
-    if struggle:
-        evidence["discussion_only"] = [
-            t["id"]
-            for t in turns
-            if t["role"] == "user"
-            and re.search(
-                r"i (?:struggled|am stuck|don't understand|am confused|got stuck)",
-                t["text"],
-                re.I,
-            )
-        ]
     q = blank()
     q.update(
         prompt=prompt,
@@ -466,7 +454,7 @@ def generated_sections(block: str) -> tuple[str, str]:
     return block.strip(), ""
 
 
-def recover(doc: dict, struggle: bool = False) -> list[dict]:
+def recover(doc: dict) -> list[dict]:
     turns = doc["turns"]
     if doc["kind"] == HANDOFF:
         return [
@@ -477,7 +465,6 @@ def recover(doc: dict, struggle: bool = False) -> list[dict]:
                 turns[1]["text"] if len(turns) > 1 else "",
                 False,
                 True,
-                struggle,
             )
         ]
     groups = []
@@ -529,7 +516,7 @@ def recover(doc: dict, struggle: bool = False) -> list[dict]:
                 )
                 result.append(
                     candidate(
-                        doc, evidence, prompt, answer, True, len(blocks) > 1, struggle
+                        doc, evidence, prompt, answer, True, len(blocks) > 1
                     )
                 )
         elif users and not generated:
@@ -549,7 +536,6 @@ def recover(doc: dict, struggle: bool = False) -> list[dict]:
                     "\n\n".join(replies),
                     False,
                     len(users) > 1,
-                    struggle,
                 )
             )
     return result

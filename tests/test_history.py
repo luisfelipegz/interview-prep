@@ -1,7 +1,6 @@
 """Synthetic-only fixtures. No external export, network or user bank is required."""
 
 import json
-import os
 import sqlite3
 import tarfile
 import tempfile
@@ -9,16 +8,13 @@ import unittest
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
 
-from streamlit.testing.v1 import AppTest
 
 from bank.history import EXPORT, HANDOFF, recover, scan
 from bank.history_review import Reviews, approved
 from bank.ingest import review_matches
 from bank.practice import Practice
 from bank.store import Bank
-from tests import visit
 from tests.test_bank import example
 
 
@@ -41,7 +37,7 @@ def flat(*parts: str) -> dict:
 
 def extract(*parts: str) -> list[dict]:
     docs, _ = scan(json.dumps([flat(*parts)]).encode(), "chat.json")
-    return recover(docs[0], True)
+    return recover(docs[0])
 
 
 class Adapters(unittest.TestCase):
@@ -116,7 +112,7 @@ class Adapters(unittest.TestCase):
         self.assertIn("x=0", item["data"]["prompt"])
         self.assertNotIn("I got 4", item["data"]["solution"])
         self.assertNotIn("canonical", item["data"])
-        self.assertEqual(item["evidence"]["discussion_only"], ["turn-4"])
+        self.assertNotIn("discussion_only", item["evidence"])
         self.assertEqual(item["evidence"]["attribution"], "Personal interview")
         self.assertEqual(item["evidence"]["wording"], "reconstructed")
         self.assertIn("Multiple answer statements", item["evidence"]["flags"])
@@ -283,56 +279,27 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             approved(items)
 
-    def test_streamlit_selection(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
-            app = AppTest.from_file("../app.py", default_timeout=10).run()
-            visit(app, "Historical recovery")
-
-            def click(label: str) -> None:
-                next(b for b in app.button if b.label == label).click().run()
-                self.assertFalse(app.exception)
-                self.assertFalse(app.error)
-
-            raw = json.dumps(
-                [flat("What is x?", "Answer: 3"), flat("Private unrelated data")]
-            ).encode()
-            app.get("file_uploader")[0].upload(
-                "conversations.json", raw, "application/json"
-            ).run()
-            click("Scan locally")
-            app.multiselect[0].select(0).run()
-            click("Save selected records for private review")
-            self.assertFalse(self.bank.rows())
-            app.selectbox[-1].select("Create").run()
-            next(
-                c for c in app.checkbox if c.label.startswith("I approve")
-            ).check().run()
-            click("Save decision")
-            click("Preview approved changes")
-            self.assertFalse(self.bank.rows())
-            click("Approve final historical import")
-            self.assertEqual(len(self.bank.rows()), 1)
-            self.assertNotIn(b"unrelated", self.bank.export())
+    def test_selected_import_excludes_unrelated_records(self) -> None:
+        raw = json.dumps([flat("What is x?", "Answer: 3"), flat("Private unrelated data")]).encode()
+        docs, _ = scan(raw, "conversations.json")
+        key = self.queue.create(recover(docs[0]))
+        stamp, _, items = self.queue.load(key)
+        items[0].update(action="Create")
+        self.queue.save(key, stamp, items)
+        stamp = self.queue.load(key)[0]
+        self.queue.preview(key, stamp)
+        self.assertFalse(self.bank.rows())
+        self.queue.commit(key, stamp)
+        self.assertEqual(len(self.bank.rows()), 1)
+        self.assertNotIn(b"unrelated", self.bank.export())
 
     def test_review_edit_restart_and_redact(self) -> None:
         key = self.queue.create(extract("Prompt with a private phrase?", "Answer: 42"))
-        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.path)):
-            app = AppTest.from_file("../app.py", default_timeout=10).run()
-            visit(app, "Historical recovery")
-
-            def click(label: str) -> None:
-                next(b for b in app.button if b.label == label).click().run()
-                self.assertFalse(app.exception)
-                self.assertFalse(app.error)
-
-            click("Resume review")
-            next(t for t in app.text_area if "Excerpt 1" in t.label).input("Prompt?")
-            click("Save evidence redactions")
-            click("Edit candidate and sources")
-            app.text_area[0].input("Edited?")
-            app.text_input[0].input("Edited")
-            click("Apply edits")
-            click("Close and resume later")
+        stamp, _, items = self.queue.load(key)
+        item = items[0]
+        item["data"].update(prompt="Edited?", title="Edited")
+        redacted = json.loads(json.dumps(items).replace("Prompt with a private phrase?", "Prompt?"))
+        self.queue.save(key, stamp, redacted)
         self.bank.db.close()
         self.open_bank()
         (item,) = self.queue.load(key)[2]

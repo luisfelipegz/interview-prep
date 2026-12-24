@@ -60,6 +60,35 @@ class Curation(unittest.TestCase):
         self.addCleanup(bank.db.close)
         return bank
 
+    def test_current_bulk_round_trip(self) -> None:
+        from bank.eligibility import CLASSIFICATIONS
+
+        batch = [dict(prompt="# Example " + name, category=name, company="Synthetic",
+                      difficulty="Easy", canonical="1", solution="One")
+                 for name in CLASSIFICATIONS[0][1]]
+        code = next(q for q in batch if q["category"] == "Coding")
+        code.update(title="Example function", programming_language="python3",
+                    starter_code="def f(x): pass", reference_code="def f(x): return x",
+                    solution_explanation="Identity", test_cases=[
+                        dict(input={"x": i}, expected_output=i, hidden=bool(i)) for i in range(2)])
+        items = extract(json.dumps(batch), True)
+        self.assertTrue(all(i["action"] == "Create" for i in items), items)
+        self.bank.commit_review(items, self.bank.export())
+        snapshot = self.bank.export()
+        other = self.open(self.home / "copy")
+        other.merge(snapshot)
+        self.assertEqual(other.export(), snapshot)
+        questions = {r["data"]["category"]: r["data"] for r in current(other.rows())}
+        self.assertEqual(len(questions), len(batch))
+        for q in batch:
+            for field, value in q.items():
+                if field != "test_cases":
+                    self.assertEqual(questions[q["category"]][field], value)
+        cases = questions["Coding"]["test_cases"]
+        self.assertEqual([{k: v for k, v in c.items() if k != "id"} for c in cases], code["test_cases"])
+        self.assertEqual(len({c["id"] for c in cases}), 2)
+        self.assertEqual(extract('[{"prompt":"Bad","test_cases":[{}]}]', True)[0]["action"], "Reject")
+
     def test_taxonomy(self) -> None:
         key = self.bank.save(example())
         self.bank.curate("topics", "Rename", "Physics", "Physical sciences")

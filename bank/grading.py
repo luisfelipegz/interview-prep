@@ -9,7 +9,6 @@ from sympy.polys.rings import PolyElement, ring
 from bank.model import NUMBER, behavioral, decimal_value, status
 
 ENGINE = "final-2"
-REASONING = ("Sound", "Partially sound", "Needs revision", "Unsure")
 TOKEN = re.compile(rf"{NUMBER}|[a-zA-Z]|\*\*|[-+*/^()]|\s+")
 # Build a fixed rational polynomial ring. No user string enters a SymPy parser.
 RING, *GENERATORS = ring(tuple(Symbol(c) for c in ascii_letters), QQ)

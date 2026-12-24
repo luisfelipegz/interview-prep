@@ -6,7 +6,7 @@ from copy import deepcopy
 from math import sqrt
 from uuid import uuid4
 
-from bank.model import ValidationError, FACETS, REFERENCE, blank, check, validate
+from bank.model import CODE_FIELDS, generated_title, ValidationError, FACETS, REFERENCE, blank, check, validate
 from bank.store import current, duplicates, now, unique_keys
 from bank.taxonomy import Vocabulary
 
@@ -55,7 +55,7 @@ def extract(text: str, structured: bool = False) -> list[dict]:
         doc = json.loads(text, object_pairs_hook=unique_keys)
         if isinstance(doc, dict) and set(doc) == {"questions"}:
             doc = doc["questions"]
-        check(isinstance(doc, list), "Use an array of questions. Restore bank snapshots under Data.")
+        check(isinstance(doc, list), "Use an array of questions. Use Bank.merge for versioned snapshots.")
         pairs = [(obj, json.dumps(obj, ensure_ascii=False)) for obj in doc]
     else:
         pairs = [({"prompt": p}, raw) for p, raw in split_notes(text)]
@@ -66,11 +66,18 @@ def extract(text: str, structured: bool = False) -> list[dict]:
         try:
             if isinstance(obj, str):
                 obj = {"prompt": obj}
-            check(isinstance(obj, dict) and obj.keys() <= blank().keys() | set(REFERENCE) | {"answer_format"}, "Unknown question fields.")
+            allowed = blank().keys() | set(REFERENCE) | set(CODE_FIELDS) | {
+                "category", "company", "answer_format", "test_cases"}
+            check(isinstance(obj, dict) and obj.keys() <= allowed, "Unknown question fields.")
             q = blank() | obj
             check(isinstance(q["prompt"], str), "Invalid prompt.")
             if q["title"] == "":
-                q["title"] = q["prompt"].strip().split("\n")[0][:90]
+                q["title"] = generated_title(q["prompt"])
+            if isinstance(q.get("test_cases"), list):
+                for case in q["test_cases"]:
+                    if isinstance(case, dict):
+                        case.setdefault("id", str(uuid4()))
+                        case.setdefault("hidden", False)
             check(isinstance(q["sources"], list), "Expected a sources list.")
             for source in q["sources"]:
                 check(isinstance(source, dict), "Invalid source.")

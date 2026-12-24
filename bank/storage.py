@@ -100,24 +100,3 @@ def save_export(root: Path, kind: str, data: bytes) -> Path:
     with os.fdopen(fd, "wb") as stream:
         stream.write(data)
     return path
-
-
-def timezone_preference(root: Path, value: str | None = None) -> str:
-    """Read or atomically replace the local calendar preference, independently of backups."""
-    from zoneinfo import available_timezones
-
-    folder = private_directory(root)
-    path = folder / "study-zone.txt"
-    _regular(path)
-    if value is None:
-        return path.read_text(encoding="utf-8").strip() if path.exists() else ""
-    check(not value or value in available_timezones(), "Choose a supported time zone.")
-    temp = folder / f".zone-{uuid4().hex}"
-    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(value)
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
-    return value

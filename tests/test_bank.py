@@ -7,6 +7,7 @@ from pathlib import Path
 
 from bank.model import blank, companies, markdown, matches
 from bank.store import Bank, current, parse
+from tests import seed_session
 
 
 def example(prompt: str = "Explain $x^2$") -> dict:
@@ -49,14 +50,9 @@ class Storage(unittest.TestCase):
         db = bank.db
         p = Practice(db)
         for _ in range(3):
-            p.start("Mixed", {}, 1, question=key)
-            p.act(p.session(), "Submit", answer="1", pre_confidence=4)
-            p.act(p.session(), "Compare")
-            p.act(p.session(), "Rate", rating="Good")
-        p.start("Mixed", {}, 2, minutes=10)
-        while p.session():
-            p.act(p.session(), "Skip")
-        p.start("Mixed", {}, 2)
+            seed_session(db, key, rated=True)
+        seed_session(db, key, other)
+        seed_session(db, key, other, position=0)
         for i in range(8):
             self.assertTrue(Attempt(key, 2, "Problem Solving", "s", str(i), "Incorrect").save(bank.folder))
         self.assertTrue(Attempt(other, 1, "Problem Solving", "s", "x", "Correct").save(bank.folder))
@@ -107,11 +103,10 @@ class Storage(unittest.TestCase):
         for title in ("Unrelated", "Additional"):
             bank.save(example(title))
         practice = Practice(bank.db)
-        practice.start("Mixed", {}, 3, seed=3)
+        seed_session(bank.db, *(r["id"] for r in bank.rows()), position=1,
+                     draft={"work": "Unfinished derivation"})
         rows = {r["id"]: r for r in bank.rows()}
         first, second, third = practice.session()["queue"]
-        practice.act(practice.session(), "Skip")
-        practice.act(practice.session(), "Save", work="Unfinished derivation")
         prior = practice.session()
         bank.delete_question(rows[first["question"]])
         self.assertEqual(practice.session()["item"], prior["item"])
@@ -119,9 +114,9 @@ class Storage(unittest.TestCase):
         bank.delete_question(rows[second["question"]])
         self.assertEqual(practice.session()["item"]["question"], third["question"])
         self.assertIsNone(practice.session()["item"]["running"])
-        practice.act(practice.session(), "Resume")
-        practice.act(practice.session(), "Skip")
-        self.assertEqual([a["question"] for a in practice.attempts()], [third["question"]])
+        self.assertFalse(practice.attempts())
+        bank.restore(bank.backup())
+        self.assertEqual(practice.session()["queue"], [third])
 
     def test_delete_stale_backup_and_rollback(self) -> None:
         from unittest.mock import patch
@@ -322,12 +317,11 @@ class UnifiedBank(unittest.TestCase):
         p = Practice(self.bank.db)
         for kind in [*SEEDS["type"], "Custom discussion"]:
             key = self.bank.save(dict(self.question, type=kind, prompt="Synthetic " + kind))
-            p.start("Flashcard recall", {}, 1, question=key)
-            self.assertEqual(p.session()["item"]["question"], key)
-            p.act(p.session(), "Skip")
-            p.mock({"mode": "Mixed", "question": key}, 5, 1)
-            self.assertEqual(p.session()["item"]["question"], key)
-            p.act(p.session(), "Skip")
+            for mode in ("Flashcard recall", "Mock"):
+                sid = seed_session(self.bank.db, key, mode=mode)
+                self.assertEqual(p.session(sid)["item"]["question"], key)
+        self.bank.restore(self.bank.backup())
+        self.assertEqual(len(p.attempts()), 2 * (len(SEEDS["type"]) + 1))
         self.assertEqual(len(self.bank.rows()), len(SEEDS["type"]) + 1)
 
 

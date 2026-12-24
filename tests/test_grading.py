@@ -1,20 +1,15 @@
 """Synthetic final-answer checks, revision pinning and review integrity."""
 import json
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
 
-from streamlit.testing.v1 import AppTest
-
-from bank.analytics import read_history
 from bank.grading import evaluate, solving_verdict
 from bank.ingest import extract
 from bank.model import status
 from bank.practice import Practice
 from bank.store import Bank
-from tests import visit
+from tests import seed_session
 from tests.test_bank import example
 
 
@@ -113,78 +108,15 @@ class Review(TestCase):
         self.q = dict(example(), type="Mathematics", answer_format="Derivation",
                       canonical="-2", verification="missing", solution="Synthetic derivation")
 
-    def act(self, action: str, **kwargs: object) -> None:
-        self.practice.act(self.practice.session(), action, **kwargs)
-
-    def submit(self, given: str) -> None:
-        self.practice.start("Mixed", {}, 1)
-        self.act("Submit", answer=given, pre_confidence=4, why="Symmetric terms cancel.")
-        self.act("Compare")
-
-    def test_home_distinguishes_scheduled_and_submitted_work(self) -> None:
-        self.bank.save(dict(self.q, solution="", answer_notes="", rubric=""))
-        self.practice.start("Mixed", {}, 1)
-        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
-            app = AppTest.from_file("../app.py", default_timeout=15).run()
-            visit(app, "Dashboard")
-            self.assertIn("Resume session", [b.label for b in app.button])
-            self.act("Submit", answer="-2", pre_confidence=4)
-            app.run()
-            self.assertEqual(next(m.value for m in app.metric if m.label == "Due now"), "0")
-            self.assertIn("Review pending", [h.value for h in app.subheader])
-            next(b for b in app.button if b.label == "Resume review").click().run()
-            next(b for b in app.button if b.label == "Compare with reference").click().run()
-            self.assertTrue(any("No ideal solution" in c.value for c in app.caption))
-            self.assertFalse(self.practice.attempts())
-
-    def test_quick_review_without_reveal(self) -> None:
-        key = self.bank.save(self.q)
-        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
-            app = AppTest.from_file("../app.py", default_timeout=15).run()
-            self.assertEqual([b.label for b in app.sidebar.button[:-1]], ["Home", "Question Bank", "Practice", "Progress"])
-            next(b for b in app.button if b.label == "Start practicing").click().run()
-            self.act("Submit", answer="-2", pre_confidence=4)
-            app.run()
-            self.assertFalse(any("Synthetic derivation" in m.value for m in app.markdown))
-            next(s for s in app.selectbox if s.label == "FSRS recall").select("Good")
-            next(b for b in app.button if b.label == "Finish review").click().run()
-            self.assertFalse(app.exception)
-            app.button(key="route_off_home").click().run()
-            self.assertFalse(app.exception)
-            self.assertEqual(next(m.value for m in app.metric if m.label == "Attempts today"), "1")
-            app.button(key="recent"+key).click().run()
-            self.assertEqual(app.session_state["library_question"], key)
-            self.assertFalse(app.exception)
-        attempt, = self.practice.attempts()
-        self.assertIsNone(attempt["revealed"])
-        self.assertEqual(attempt["grade"], "Correct")
-        self.assertIn(key, self.practice.cards())
-
-    def test_capture_edit_and_preview_status(self) -> None:
-        with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
-            app = AppTest.from_file("../app.py", default_timeout=15).run()
-            visit(app, "Add question")
-            app.text_area[0].input("Synthetic difference")
-            next(s for s in app.selectbox if s.label == "Question type").select("Mathematics").run()
-            next(s for s in app.text_area if s.label == "Reference answer").input("-2").run()
-            self.assertTrue(any("Reference · unverified" in c.value for c in app.caption))
-            for action in ("Save question", "Edit question", "Save question"):
-                next(b for b in app.button if b.label == action).click().run()
-                self.assertFalse(app.error)
-        self.assertEqual([r["data"]["canonical"] for r in self.bank.rows()], ["-2", "-2"])
-
     def test_old_key_and_revision_pinning(self) -> None:
         key = self.bank.save(self.q)
-        self.practice.start("Mixed", {}, 1)
+        seed_session(self.bank.db, key, rated=True, payload=dict(
+            grading="objective", grade="Correct", reasoning_grade="Needs revision",
+            assisted=True, pre_confidence=3))
         self.bank.save(dict(self.q, canonical="9"), self.bank.rows()[0])
-        self.act("Hint", pre_confidence=3)
-        self.act("Submit", answer="-4/2")
-        item = self.practice.session()["item"]
-        self.assertFalse(item["revealed"])
-        self.assertEqual(item["evaluation"]["verdict"], "Correct")
+        item, = self.practice.attempts()
+        self.assertEqual(evaluate(self.practice.question(item), "-4/2")["verdict"], "Correct")
         self.assertEqual(self.practice.question(item), self.q)
-        self.act("Compare")
-        self.act("Rate", reasoning="Needs revision", rating="Hard")
         event, = self.practice.attempts()
         self.assertEqual((event["grading"], event["grade"], event["reasoning_grade"]),
                          ("objective", "Correct", "Needs revision"))
@@ -192,80 +124,22 @@ class Review(TestCase):
         self.assertEqual(event["pre_confidence"], 3)
         self.assertEqual(event["solution_revision"], 1)
         self.assertIn(key, self.practice.cards())
-        obs, = read_history(self.bank.db)[0]
-        self.assertEqual((obs.source, obs.success), ("objective", True))
         self.bank.restore(self.bank.backup())
         self.assertEqual(self.practice.attempts(), [event])
 
     def test_reasoning_independent_and_override_audit(self) -> None:
-        self.bank.save(self.q)
-        self.submit("2")
-        self.act("Rate", rating="Good", reasoning="Sound")
-        self.assertFalse(read_history(self.bank.db)[0][0].success)
-        self.submit("2")
-        with self.assertRaises(ValueError):
-            self.act("Rate", grade="Correct", rating="Good", override_reason=" ")
-        self.act("Rate", grade="Correct", rating="Good", override_reason="Synthetic key error")
-        event = self.practice.attempts()[-1]
-        self.assertEqual(event["evaluation"]["verdict"], "Incorrect")
+        key = self.bank.save(self.q)
+        result = evaluate(self.q, "2")
+        self.assertEqual(result["verdict"], "Incorrect")
+        seed_session(self.bank.db, key, rated=True, payload=dict(
+            evaluation=result, reasoning_grade="Sound", grade="Correct", grading="self",
+            override_reason="Synthetic key error"))
+        self.bank.restore(self.bank.backup())
+        event, = self.practice.attempts()
+        self.assertEqual(event["evaluation"], result)
         self.assertEqual(event["override_reason"], "Synthetic key error")
         self.assertEqual((event["grading"], event["grade"]), ("self", "Correct"))
-        self.assertEqual(read_history(self.bank.db)[0][-1].source, "self")
-
-    def test_choice_review_and_reopen(self) -> None:
-        self.bank.save(dict(self.q, answer_format="Multiple choice", canonical="B, C"))
-        self.practice.start("Mixed", {}, 1)
-        self.act("Submit", answer="C, b", pre_confidence=4)
-        restored = Bank(self.home)
-        self.addCleanup(restored.db.close)
-        self.practice = Practice(restored.db)
-        self.act("Compare")
-        self.act("Rate", rating="Easy")
-        event, = self.practice.attempts()
-        self.assertEqual((event["grade"], event["grading"]), ("Correct", "objective"))
-        self.assertIsNone(event["reasoning_grade"])
-
-    def test_assisted_exposure_and_independent_repeat(self) -> None:
-        key = self.bank.save(self.q)
-        self.practice.start("Mixed", {}, 1)
-        self.act("Reveal", pre_confidence=1)
-        self.act("Rate")
-        reveal, = self.practice.attempts()
-        self.assertTrue(reveal["assisted"])
-        self.assertFalse(reveal["independent"])
-        self.assertIsNone(reveal["grade"])
-        self.assertFalse(self.practice.cards())
-        self.submit("-2")
-        self.act("Rate", rating="Good", notes="Synthetic reminder")
-        event = self.practice.attempts()[-1]
-        self.assertEqual(event["cohort"], "Repeat")
-        self.assertTrue(event["independent"])
-        self.assertEqual(event["notes"], "Synthetic reminder")
-        self.assertNotIn(b"Synthetic reminder", self.bank.export())
-        self.assertIn(key, self.practice.cards())
-
-    def test_distinguish_missing_key_from_unsupported(self) -> None:
-        for expected, label in [("", "No reference answer available"), ("sin(x)", "Unable to evaluate")]:
-            with self.subTest(expected=expected):
-                self.bank.save(dict(self.q, prompt="Synthetic " + label, canonical=expected, topics=[label]))
-                self.practice.start("Mixed", {"topics": label}, 1)
-                self.act("Submit", answer="1", why="Unrelated text", pre_confidence=3)
-                with patch.dict(os.environ, INTERVIEW_PREP_UI="legacy", INTERVIEW_PREP_HOME=str(self.home)):
-                    app = AppTest.from_file("../app.py", default_timeout=15).run()
-                    self.assertIn(label, [w.value for w in app.warning])
-                    self.assertNotIn(self.q["solution"], [m.value for m in app.markdown])
-                self.act("Compare")
-                self.act("Rate", rating="Hard")
-                self.assertIsNone(self.practice.attempts()[-1]["grade"])
-
-    def test_missing_reference_unscored(self) -> None:
-        self.bank.save(dict(self.q, solution="", canonical="", answer_notes=""))
-        self.submit("13")
-        self.act("Rate", rating="Again")
-        event, = self.practice.attempts()
-        self.assertIsNone(event["grade"])
-        self.assertTrue(event["evaluation"]["missing_key"])
-        self.assertIsNone(read_history(self.bank.db)[0][0].success)
+        self.assertEqual(event["reasoning_grade"], "Sound")
 
     def test_tolerance_round_trip_and_validation(self) -> None:
         for bad in ("-1", "inf", "1e99999", "0/0"):
@@ -274,8 +148,7 @@ class Review(TestCase):
         q = dict(self.q, absolute_tolerance=".05", relative_tolerance="1e-6")
         item, = extract(json.dumps([q]), True)
         self.bank.commit_review([item], self.bank.export())
-        self.submit("-2.04")
-        self.act("Rate", rating="Easy")
+        self.assertEqual(evaluate(item["data"], "-2.04")["verdict"], "Correct")
         snapshot = self.bank.export()
         self.assertEqual(json.loads(snapshot)["version"], 4)
         self.assertNotIn(b"Symmetric terms", snapshot)
@@ -283,4 +156,3 @@ class Review(TestCase):
         self.addCleanup(other.db.close)
         other.merge(snapshot)
         self.assertEqual(other.export(), snapshot)
-        self.assertEqual(self.practice.attempts()[0]["grade"], "Correct")

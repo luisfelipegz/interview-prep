@@ -239,10 +239,6 @@ def markdown(rows: list[dict]) -> str:
                           *[s[k] for k in CONTEXT if s.get(k)], s["reference"], s["url"]])
     return "\n\n".join(parts)
 
-RUBRIC_DIMENSIONS = ("Structure", "Clarity", "Specificity", "Relevance",
-                     "Evidence and examples", "Conciseness", "Confidence", "Technical depth", "Audience appropriateness")
-RUBRIC_FIT = ("Strong", "Partial", "Needs work", "Unsure")
-
 
 def behavioral(q: dict) -> bool:
     """The response format belongs to the presented revision."""

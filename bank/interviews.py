@@ -1,13 +1,12 @@
-"""Private, revisioned preparation and written mock selection. No UI or network."""
+"""Historical preparation revisions and question type aliases."""
 
 from collections import defaultdict
 from datetime import datetime, timezone
 import json
-import random
 import sqlite3
 from uuid import uuid4
 
-from bank.model import behavioral, check, companies
+from bank.model import behavioral, check
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS preparation(
@@ -18,17 +17,6 @@ CREATE TRIGGER IF NOT EXISTS immutable_preparation BEFORE UPDATE ON preparation
 BEGIN SELECT RAISE(ABORT, 'Preparation revisions are append-only'); END;
 """
 MODES = ("Behavioral", "HR", "Research", "Technical experience", "Problem walkthrough", "Mixed")
-COMPETENCIES = (
-    "Leadership",
-    "Collaboration",
-    "Conflict resolution",
-    "Initiative",
-    "Failure and learning",
-    "Problem-solving",
-    "Adaptability",
-    "Communication",
-    "Research independence",
-)
 STORY_FIELDS = (
     "description",
     "situation",
@@ -181,14 +169,6 @@ class Preparation:
         return key
 
 
-def coverage(stories: dict) -> dict[str, list[str]]:
-    result = {c: [] for c in COMPETENCIES}
-    for key, record in stories.items():
-        for tag in record["data"].get("competencies", []):
-            result.setdefault(tag, []).append(key)
-    return result
-
-
 def category(q: dict) -> str | None:
     name = q["type"].strip().casefold()
     if name in ("hr", "human resources", "hr interview"):
@@ -207,94 +187,3 @@ def category(q: dict) -> str | None:
     if q.get("answer_format") in ("Open response", "Presentation"):
         return None
     return "Behavioral" if behavioral(q) else None
-
-
-def select_mock(
-    rows: list[dict],
-    answers: dict,
-    attempts: list[dict],
-    settings: dict,
-    rng: random.Random,
-) -> list[dict]:
-    """One prompt per question. Prefer least recently practiced questions and variants."""
-    mode = settings["mode"]
-    check(mode in MODES, "Choose an interview type.")
-    last = {}
-    variants = {}
-    for i, a in enumerate(attempts, 1):
-        if a["kind"] != "Skip" or a.get("mode") == "Mock":
-            last[a["question"]] = i
-            variants[
-                a["question"], tuple(a.get("prepared", [])), a.get("variation", "")
-            ] = i
-    by_question = defaultdict(list)
-    for key, record in answers.items():
-        by_question[record["data"]["question"]].append((key, record))
-    pool = []
-    for row in rows:
-        q = row["data"]
-        key = row["id"]
-        if q["status"] != "Active":
-            continue
-        if settings.get("question") and settings["question"] != key:
-            continue
-        if settings.get("revision"):
-            check(row["revision"] == settings["revision"], "Question changed. Review the latest revision.")
-        if settings.get("difficulty") and settings["difficulty"] != q["difficulty"]:
-            continue
-        if settings.get("topic") and settings["topic"] not in q["topics"]:
-            continue
-        choices = []
-        for aid, record in by_question[key] or [(None, None)]:
-            data = record["data"] if record else {}
-            kind = data.get("mode") or category(q) or "Problem walkthrough"
-            if settings.get("answer") and settings["answer"] != aid:
-                continue
-            if mode not in ("Mixed", kind):
-                continue
-            if any(
-                settings.get(k)
-                and settings[k] != data.get(k)
-                and (data.get(k) or settings[k] not in tags)
-                for k, tags in (("track", q["tracks"]), ("company", companies(q)))
-            ):
-                continue
-            ref = [aid, record["revision"]] if aid else []
-            prompts = [
-                line.strip()
-                for line in data.get("followups", "").splitlines()
-                if line.strip()
-            ]
-            style = settings.get("style", "Main")
-            if style != "Follow-ups":
-                prompts.insert(0, "")
-            if style == "Main":
-                prompts = [""]
-            for prompt in prompts:
-                choices.append(
-                    dict(
-                        prepared=ref,
-                        variation=prompt,
-                        interview=kind,
-                        audience=data.get("audience", ""),
-                        target_track=data.get("track", "")
-                        or settings.get("track")
-                        or "",
-                        target_company=data.get("company", "")
-                        or settings.get("company")
-                        or "",
-                        depth=data.get("depth", ""),
-                        length=data.get("length", ""),
-                    )
-                )
-        if choices:
-            rng.shuffle(choices)
-            choice = min(
-                choices,
-                key=lambda c: variants.get(
-                    (key, tuple(c["prepared"]), c["variation"]), 0
-                ),
-            )
-            pool.append(dict(row, brief=choice))
-    rng.shuffle(pool)
-    return sorted(pool, key=lambda r: last.get(r["id"], 0))
