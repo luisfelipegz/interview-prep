@@ -238,6 +238,23 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.queue.commit(key, stamp)
 
+    def test_delete_unlinks_saved_reviews_and_audit(self) -> None:
+        target = self.bank.save(example())
+        for completed in (True, False):
+            batch = self.queue.create(extract("Related item?"))
+            stamp, _, items = self.queue.load(batch)
+            items[0].update(action="Link", target=target)
+            self.queue.save(batch, stamp, items)
+            if completed:
+                closed = batch
+                self.queue.commit(batch, self.queue.load(batch)[0])
+        self.bank.delete_question(next(r for r in self.bank.rows() if r["id"] == target))
+        entry = self.queue.audit(closed)["entries"][0]
+        self.assertIsNone(entry["target"])
+        self.assertEqual(entry["question"], self.bank.rows()[0]["id"])
+        pending = self.queue.load(batch)[2][0]
+        self.assertEqual((pending["action"], pending["target"]), ("Pending", ""))
+
     def test_rollback_and_concurrency(self) -> None:
         key = self.queue.create(extract("Why?"))
         stamp, _, items = self.queue.load(key)

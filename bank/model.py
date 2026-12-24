@@ -1,9 +1,12 @@
 """Revision payloads and rules shared by capture and import."""
 from datetime import date
 from fractions import Fraction
+import json
+from uuid import UUID
 import re
 from urllib.parse import urlsplit
 
+CODE_FIELDS = ("programming_language", "starter_code", "reference_code", "solution_explanation")
 FACETS = ("topics", "subtopics", "skills", "techniques", "tracks", "stories")
 TEXT = ("title", "prompt", "type", "difficulty", "priority", "target", "hints",
         "solution", "mistakes", "alternatives", "answer_notes")
@@ -13,6 +16,35 @@ ANSWER_FORMATS = ("Short answer", "Derivation", "Code", "Multiple choice", *OPEN
 TOLERANCES = ("absolute_tolerance", "relative_tolerance")
 REFERENCE = ("canonical", "rubric", "citations", "verification", *TOLERANCES)
 NUMBER = r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]{1,3})?"
+
+
+# Protect code and math from emphasis removal (for example, x_i + y_j).
+_TITLE_MARKUP = re.compile(
+    r"`([^`]+)`|(\$[^$]+\$|\\\(.*?\\\)|\\\[.*?\\\])"
+    r"|!?\[([^\]]+)\]\([^)]*\)"
+    r"|(?<!\w)(\*{1,3}|_{1,3}|~~)(?=\S)(.+?)(?<!\s)\4(?!\w)"
+)
+
+
+def title_line(prompt: str) -> str:
+    """Plain first-line label for the simplified UI. Leave the source untouched."""
+    line = prompt.strip().partition("\n")[0].strip()
+    if re.match(r"^#{1,6}\s", line):
+        line = re.sub(r"\s+#+$", "", re.sub(r"^#{1,6}\s+", "", line))
+    line = re.sub(r"^(?:>\s*|[-+*]\s+)", "", line)
+    return _TITLE_MARKUP.sub(lambda m: m[1] or m[2] or m[3] or m[5], line).strip()
+
+
+def generated_title(prompt: str) -> str:
+    return title_line(prompt)[:90].rstrip() or "Question"
+
+
+def effective_title(q: dict) -> str:
+    """Recognize old first-line titles at read time without changing stored revisions."""
+    title = q["title"].strip()
+    if not title or title == q["prompt"].strip().partition("\n")[0][:90].strip():
+        return generated_title(q["prompt"])
+    return title
 
 
 def decimal_value(text: str) -> Fraction:
@@ -59,8 +91,44 @@ def labels(values: list) -> None:
     check(len(set(v.casefold() for v in values)) == len(values), "Repeated label.")
 
 
+def validate_case(case: dict, number: int) -> None:
+    label = f"Test case {number}"
+    check(isinstance(case, dict), f"{label} must be an object.")
+    check("input" in case, f"{label} needs input.")
+    check(isinstance(case["input"], dict), f"{label} input must be a JSON object.")
+    check("expected_output" in case, f"{label} needs an expected output.")
+    check(type(case.get("hidden")) is bool, f"{label} hidden must be true or false.")
+    check(set(case) == {"id", "input", "expected_output", "hidden"}, f"{label} has invalid fields.")
+    try:
+        check(isinstance(case["id"], str) and str(UUID(case["id"])) == case["id"], "Invalid identifier.")
+    except ValueError:
+        raise ValidationError(f"{label} needs a valid identifier.") from None
+    for field in ("input", "expected_output"):
+        value = case[field]
+        try:
+            encoded = json.dumps(value, allow_nan=False, ensure_ascii=False).encode()
+            valid = json.loads(encoded) == value
+        except (TypeError, ValueError, RecursionError, OverflowError):
+            valid = False
+        check(valid, f"{label} {field.replace('_', ' ')} must contain only supported JSON values.")
+
+
+def same_cases(left: dict, right: dict) -> bool:
+    """JSON distinguishes false, 0 and 0.0, even when Python equality does not."""
+    return json.dumps(left.get("test_cases"), sort_keys=True) == json.dumps(right.get("test_cases"), sort_keys=True)
+
+
 def validate(q: dict) -> None:
-    check(isinstance(q, dict) and blank().keys() <= q.keys() <= blank().keys() | {"originals", "links", "answer_format", "category", "company"} | set(REFERENCE), "Invalid question fields.")
+    optional = {"originals", "links", "answer_format", "category", "company", "test_cases", *REFERENCE, *CODE_FIELDS}
+    check(isinstance(q, dict) and blank().keys() <= q.keys() <= blank().keys() | optional,
+          "Invalid question fields.")
+    cases = q.get("test_cases", [])
+    check(isinstance(cases, list), "Test cases must be an array.")
+    for number, case in enumerate(cases, 1):
+        validate_case(case, number)
+    check(len({case["id"] for case in cases}) == len(cases), "Repeated test case identifier.")
+    check(all(isinstance(q.get(k, ""), str) for k in CODE_FIELDS), "Invalid coding fields.")
+    check(q.get("programming_language", "python3") == "python3", "Unsupported programming language.")
     for field in ("category", "company"):
         value = q.get(field, "")
         check(isinstance(value, str) and value == value.strip(), "Invalid classification.")
@@ -157,9 +225,12 @@ def markdown(rows: list[dict]) -> str:
     for row in rows:
         q = row["data"]
         parts.extend([f"# {q['title']}", f"{row['id']} · revision {row['revision']}", q["prompt"]])
-        for field in ("status", "answer_format", *TEXT[2:], *FACETS, *REFERENCE):
+        for field in ("status", "answer_format", *TEXT[2:], *FACETS, *REFERENCE, *CODE_FIELDS):
             value = q.get(field)
             if value:
+                if field in ("starter_code", "reference_code"):
+                    fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", value)), default=0))
+                    value = f"{fence}python\n{value}\n{fence}"
                 parts.extend(["## " + field.replace("_", " ").title(),
                               ", ".join(value) if isinstance(value, list) else value])
         for s in q["sources"]:

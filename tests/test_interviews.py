@@ -257,7 +257,7 @@ class Interviews(TestCase):
         baseline = self.bank.export()
         self.db.close()
         self.open_bank()
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (6,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (7,))
         self.store.save("story", self.story)
         self.store.save("answer", self.answer)
         self.practice.mock(dict(mode="Research"), 5, 1)

@@ -245,3 +245,21 @@ def evaluate(q: dict, answer: str) -> dict | None:
             "Use distinct choice labels such as A, C or 1, 3." if method == "choices" else
             "The answer or reference is undefined, ambiguous, unsupported or exceeds safe limits. Review manually."))
     return dict(result, verdict="Correct" if correct else "Incorrect", explanation=explanation)
+
+
+def solving_verdict(question: dict, answer: str) -> str | None:
+    """Use the legacy evaluator without modifying the stored revision or its grading mode."""
+    expected = question.get("canonical") or ""
+    if not expected.strip() or not answer.strip() or max(len(expected), len(answer)) > 256:
+        return None
+    if expected.strip().casefold() in ("true", "false"):
+        choice = answer.strip().casefold()
+        if choice not in ("true", "false"):
+            return None
+        return "Correct" if choice == expected.strip().casefold() else "Incorrect"
+
+    # Simplified capture defaults to Conceptual, even for polynomial answers.
+    if not question.get("answer_format") and question["type"].casefold() in ("concept", "conceptual"):
+        question = dict(question, answer_format="Short answer")
+    result = evaluate(question, answer)
+    return result["verdict"] if result else None

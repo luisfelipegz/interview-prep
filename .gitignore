@@ -109,3 +109,10 @@ notes/
 *.p12
 *.log
 !/.githooks/pre-push
+
+# Reviewed offline Ace assets only.
+!/bank/ace/ace.js
+!/bank/ace/mode-python.js
+!/bank/ace/mode-json.js
+!/bank/ace/theme-tomorrow_night.js
+!/bank/ace/LICENSE

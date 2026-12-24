@@ -9,7 +9,7 @@ from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 
 from bank.analytics import read_history
-from bank.grading import evaluate
+from bank.grading import evaluate, solving_verdict
 from bank.ingest import extract
 from bank.model import status
 from bank.practice import Practice
@@ -22,6 +22,26 @@ class Answers(TestCase):
     def result(self, expected: str, given: str, **options: str) -> str | None:
         q = dict(type="Mathematics", canonical=expected)
         return evaluate(q | options, given)["verdict"]
+
+    def test_solving_adapter(self) -> None:
+        for key, answer in [("-2", "-2.0"), ("-2", "-4/2"), ("0.5", "1/2"),
+                            ("1e-3", "0.001"), ("sqrt(2)", "sqrt(8)/2"), ("4*x", "2*x+2*x"),
+                            ("true", "True")]:
+            with self.subTest(key=key, answer=answer):
+                self.assertEqual(solving_verdict(dict(type="Conceptual", canonical=key), answer), "Correct")
+        q = dict(type="Conceptual", canonical="-2")
+        self.assertEqual(solving_verdict(q, "2"), "Incorrect")
+        self.assertEqual(solving_verdict(dict(q, canonical="False"), "True"), "Incorrect")
+        self.assertIsNone(solving_verdict(dict(q, canonical="False"), "maybe"))
+        self.assertEqual(solving_verdict(dict(q, absolute_tolerance="0.01"), "-2.009"), "Correct")
+        self.assertEqual(solving_verdict(dict(q, relative_tolerance="0.01"), "-2.019"), "Correct")
+        choice = dict(q, canonical="A, C", answer_format="Multiple choice")
+        self.assertEqual(solving_verdict(choice, "c a"), "Correct")
+        self.assertEqual(solving_verdict(choice, "B"), "Incorrect")
+        self.assertIsNone(solving_verdict(choice, "A,A"))
+        for invalid in ("", " ", "1/0", "1/2x", "sqrt(-2)", "x/x", "2**9999", "x" * 257,
+                        "__import__('os').getcwd()"):
+            self.assertIsNone(solving_verdict(q, invalid))
 
     def test_exact_and_approximate(self) -> None:
         for value in ("-2", "−2.00", "-4/2", "-.2e1", "-20E-1", r"$\frac{-6}{3}$"):

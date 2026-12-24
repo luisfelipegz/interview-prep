@@ -7,6 +7,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, available_timezones
 
 from bank.storage import timezone_preference
+from bank.model import effective_title, title_line
+from bank.eligibility import CLASSIFICATIONS, classification, solving_eligibility, solvable
 from collections.abc import Callable
 
 import streamlit as st
@@ -159,6 +161,14 @@ def display_title(q: dict) -> str:
     return re.sub(r"^#{1,6}\s+", "", q["title"].strip()).strip()
 
 
+def question_body(q: dict) -> str:
+    """Skip a first line already represented in full by the card or coding title."""
+    first, _, rest = q["prompt"].lstrip().partition("\n")
+    if title_line(first) == effective_title(q) and not first.startswith(("```", "$$", r"\[")):
+        return rest
+    return q["prompt"]
+
+
 def prompt(q: dict) -> None:
     first = q["prompt"].lstrip().split("\n", 1)[0].strip()
     title = display_title(q)
@@ -237,15 +247,19 @@ def statement_markdown(source: str) -> str:
     return _PREVIEW_SPAN.sub(convert, source)
 
 
-CLASSIFICATIONS = (
-    ("category", ("Coding", "Probability", "Statistics", "Mathematics", "Machine Learning",
-                  "Physics & Engineering", "Behavioral & Research")),
-    ("difficulty", ("Easy", "Medium", "Hard")),
-)
-
-
-def filter_questions(questions: dict[str, dict], query: str, *, scope: str = "bank") -> dict[str, dict]:
+def filter_questions(questions: dict[str, dict], query: str, *, scope: str = "bank",
+                     terms: list[dict] | None = None) -> dict[str, dict]:
     """Filter current revisions in memory, keeping choices independent of search results."""
+    fields = CLASSIFICATIONS
+    if scope == "solving":
+        eligible = solving_eligibility(terms or [])
+        questions = {
+            key: row for key, row in questions.items()
+            if solvable(row["data"], eligible)
+        }
+        fields = tuple((field, tuple(filter(eligible, options)) if field == "category" else options)
+                       for field, options in fields)
+
     def companies(data: dict) -> list[str]:
         # An explicit choice (including clearing) overrides legacy source associations.
         if "company" in data:
@@ -257,43 +271,64 @@ def filter_questions(questions: dict[str, dict], query: str, *, scope: str = "ba
         for name in companies(row["data"]):
             names.setdefault(name.casefold(), name)
 
-    columns = st.columns(3)
-    selections = []
-    fields = (*CLASSIFICATIONS, ("company", sorted(names.values(), key=str.casefold)))
+    if scope == "coding":
+        fields = tuple(pair for pair in fields if pair[0] != "category")
+    fields = (*fields, ("company", sorted(names.values(), key=str.casefold)))
+    columns = st.columns(len(fields))
+    selections: dict[str, set[str]] = {"category": set()}
+    keys = {field: f"{scope}_filter_{field}" for field, _ in fields}
     for column, (field, options) in zip(columns, fields):
-        key = f"{scope}_filter_{field}"
-        # Disambiguate a company literally named "All" from the reset option.
-        choices = {"All": ""}
+        key = keys[field]
+        # "All" is a placeholder. A real company with that name needs a distinct label.
+        choices = {}
         for name in options:
             label = name
-            while label in choices:
+            while label == "All" or label in choices:
                 label += " (company)"
             choices[label] = name.casefold()
-        if st.session_state.get(key, "All") not in choices:
-            st.session_state[key] = "All"
-        selected = column.selectbox(field.title(), list(choices), key=key, persist_state="session")
-        selections.append(choices[selected])
-    category, difficulty, company = selections
+        previous = st.session_state.get(key, [])
+        if isinstance(previous, str):
+            previous = [previous]
+        if scope == "bank" and field == "company":
+            # Keep selected companies even after deletion removes their last matching card.
+            prior = st.session_state.get("bank_company_choices", {})
+            for label in previous:
+                if label in prior:
+                    choices.setdefault(label, prior[label])
+            st.session_state.bank_company_choices = choices
+        valid = [value for value in previous if value in choices]
+        if valid != st.session_state.get(key, []):
+            st.session_state[key] = valid
+        selected = column.multiselect(field.title(), list(choices), key=key, placeholder="All",
+                                      select_all=False, wrap=False, persist_state="session")
+        selections[field] = {choices[label] for label in selected}
+    category, difficulty, company = selections["category"], selections["difficulty"], selections["company"]
 
     def matches(data: dict) -> bool:
         return (
-            (not category or category == data.get("category", data["type"]).casefold())
-            and (not difficulty or difficulty == data.get("difficulty", "").casefold())
-            and (not company or any(company == name.casefold() for name in companies(data)))
-            and (not query or query in data["title"].casefold() or query in data["prompt"].casefold())
+            (not category or classification(data, "category").casefold() in category)
+            and (not difficulty or classification(data, "difficulty").casefold() in difficulty)
+            and (not company or any(name.casefold() in company for name in companies(data)))
+            and (not query or query in effective_title(data).casefold() or query in data["prompt"].casefold())
         )
 
-    return {key: row for key, row in questions.items() if matches(row["data"])}
+    filtered = {key: row for key, row in questions.items() if matches(row["data"])}
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown(f"Matching questions: {len(filtered)}", width="stretch")
+        if any(selections.values()):
+            st.button("Clear filters", type="tertiary", key=f"{scope}_clear_filters",
+                      on_click=st.session_state.update, args=({key: [] for key in keys.values()},))
+    return filtered
 
 
 def classification_changes(data: dict, questions: dict[str, dict]) -> dict[str, str]:
     """Return only explicit edits. Never rewrite legacy types or company evidence."""
     changes = {}
     for field, options in CLASSIFICATIONS:
-        current = data.get(field, data["type"] if field == "category" else "")
+        current = classification(data, field)
         choices = ("Unspecified", *options)
-        index = next((i for i, name in enumerate(choices) if name.casefold() == current.casefold()), 0)
-        selected = st.selectbox(field.title(), choices, index=index)
+        index = choices.index(current) if current else 0
+        selected = st.selectbox(field.title(), choices, index=index, key=field + "_" + st.session_state.edit_token)
         if selected != choices[index]:
             changes[field] = "" if selected == "Unspecified" else selected
 
@@ -321,3 +356,82 @@ def classification_changes(data: dict, questions: dict[str, dict]) -> dict[str, 
     if company.casefold() != current:
         changes["company"] = names.get(company.casefold(), company)
     return changes
+
+
+def render_final_answer(value: str, *, choices: bool) -> None:
+    """Render accepted math as math, preserving the user's expression."""
+    text = value.strip()
+    if choices or text.casefold() in ("true", "false"):
+        render(text)
+        return
+    for marker in ("$$", "$"):
+        if text.startswith(marker) and text.endswith(marker):
+            text = text[len(marker):-len(marker)].strip()
+            break
+    text = re.sub(r"(?<=[0-9])[eE]([+-]?[0-9]+)", r"\\times 10^{\1}", text)
+    text = re.sub(r"sqrt\(([^()]+)\)", r"\\sqrt{\1}", text)
+    text = re.sub(r"(?:\*\*|\^)(\d+)", r"^{\1}", text)
+    render("$" + text.replace("*", r"\cdot ") + "$")
+
+
+def solving_answer(session: dict, key: str) -> None:
+    """Keep feedback local to the current question and round."""
+    from bank.grading import mode, solving_verdict
+
+    question = session["problems"][key]
+    outcome = session["outcomes"].get(key)
+    if outcome is None:
+        with st.form(f"solve_{session['round_id']}_{session['index']}", border=False):
+            answer = st.text_input("Your answer", placeholder="Enter your answer...")
+            with st.container(horizontal=True):
+                submit = st.form_submit_button("Submit answer", type="primary")
+                unknown = st.form_submit_button("I don't know")
+        if unknown:
+            outcome = "unknown"
+        elif submit:
+            if not answer.strip():
+                st.warning("Enter an answer before submitting.")
+                return
+            outcome = solving_verdict(question, answer)
+            if outcome is None:
+                st.warning("Unable to evaluate this answer. Check the format and try again.")
+                return
+            session["submitted"] = answer
+        else:
+            return
+        session["outcomes"][key] = outcome
+        from bank.performance import Attempt
+        attempt = Attempt(key, session["revisions"][key], "Problem Solving", session["session_id"],
+                          session["round_id"], outcome, session["revealed"])
+        if not attempt.save(session["folder"]):
+            session["unsaved"] = attempt
+        st.rerun()
+
+    if "unsaved" in session:
+        if session["unsaved"].save(session["folder"]):
+            del session["unsaved"]
+        else:
+            st.warning("Could not save practice history. Your answer is still available here.")
+
+    if outcome == "Correct":
+        st.success("Correct!")
+    elif outcome == "Incorrect":
+        st.error("Incorrect")
+    choices = mode(question) == "choices"
+    left, right = st.columns(2)
+    with left:
+        st.caption("Your answer")
+        if outcome == "unknown":
+            st.write("I don't know")
+        else:
+            render_final_answer(session["submitted"], choices=choices)
+    with right:
+        st.caption("Reference answer")
+        render_final_answer(question["canonical"], choices=choices)
+
+    solution = question.get("solution") or ""
+    if solution.strip():
+        if session["revealed"]:
+            render(statement_markdown(solution))
+        else:
+            st.button("Reveal solution", on_click=session.update, args=({"revealed": True},))

@@ -87,7 +87,15 @@ class EntryDraft:
         """Never overwrite a draft changed by another tab."""
         payload = json.dumps(values, sort_keys=True) if values else None
         with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            if self.slot != "capture":
+                bank_path = database_path(self.path.parent, "bank.sqlite3")
+                db.execute("ATTACH DATABASE ? AS bank", (str(bank_path),))
             db.execute("BEGIN IMMEDIATE")
+            if self.slot != "capture":
+                key, _, revision = self.slot.rpartition("-")
+                check(db.execute("SELECT 1 FROM bank.revisions WHERE id=? AND revision=?",
+                                 (key, revision)).fetchone(), "Question unavailable. Reload the bank.")
             row = db.execute("SELECT payload FROM drafts WHERE slot=?", (self.slot,)).fetchone()
             check((row[0] if row else None) == expected,
                   "Draft changed in another tab. Copy your work before reloading.")

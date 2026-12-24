@@ -4,7 +4,17 @@ This is a target model. Introduce only the records needed for each [milestone](r
 
 ## Physical model inherited from version 3
 
-Question UUIDs own immutable, numbered revision rows with UTC timestamps and JSON payloads inside SQLite. The pair of question ID and revision number is the future attempt reference. The latest number determines current state including archive status. Each revision snapshots all fields including ordered sources with company lists, confidence and evidence, career tracks, answer notes, reusable story keys, optional priority and target interview text. A target is never evidence of an interview question.
+Question UUIDs own immutable, numbered revision rows with UTC timestamps and JSON payloads inside SQLite. The pair of question ID and revision number identifies the exact revision for attempts. The latest number determines current state including archive status. Each revision snapshots all fields including ordered sources with company lists, confidence and evidence, career tracks, answer notes, reusable story keys, optional priority and target interview text. A target is never evidence of an interview question.
+
+### Coding questions
+
+Coding fields retain their version 6 revision format. Revision JSON may include `programming_language` (currently `python3`), `starter_code`, `reference_code` and `solution_explanation`. The two code fields store raw source, including indentation. These optional keys travel with the existing revision and JSON transfer format. Older app builds with strict field validation need updating before importing these records.
+
+Each revision can include an ordered `test_cases` array. Each entry has a stable UUID `id`, a JSON object `input`, a required JSON value `expected_output` (including null), and a boolean `hidden`. Missing arrays mean no cases. Pasted batches omit IDs and default to visible. Full JSON exports and SQLite backups include both visible and hidden cases with their original IDs. Keep these files private.
+
+The simplified editor reads a standalone Python fence from the legacy `solution` as code when no explicit implementation exists. Mixed Markdown stays intact as explanation material. Explicit empty strings suppress the corresponding fallback. Saving a code edit retains the old `solution` and `canonical` values, so the legacy editor and historical revisions retain their previous material. New code fields are displayed by the simplified interface. The legacy editor does not synchronize its Markdown with a separately saved implementation.
+
+### Classification and history
 
 Type, topic, subtopic, skill, technique, track and story names are extensible values collected from history. Their identity is the dimension and case-folded label. Use qualified subtopic names where context matters. Story keys can later acquire full story records. Keep existing keys when adding concept mastery and aliases. The taxonomy table stores a validated list of dimension, name, aliases and archived status. The UI also derives choices from seeds and existing revision labels. Renames and merges preserve previous names as aliases and append revisions to affected questions. Archiving blocks new assignments without deleting associations.
 
@@ -161,10 +171,34 @@ Bank snapshots use v3 if any revision contains the new fields or Personal assess
 
 ## Milestone 6.7 grading and JSON v4
 
-SQLite stays at v6. A reference exists when the pinned revision contains a nonempty canonical answer, rubric, solution or sample response. A stale missing flag reads as unverified when content exists. Only canonical supplies the automatic key. No historical rows are rewritten.
+Milestone 6.7 retained SQLite v6. A reference exists when the pinned revision contains a nonempty canonical answer, rubric, solution or sample response. A stale missing flag reads as unverified when content exists. Only canonical supplies the automatic key. No historical rows are rewritten.
 
 Optional absolute_tolerance and relative_tolerance strings on the revision default to exact comparison. They use nonnegative decimal or scientific notation. A bank containing either field exports as v4. Import accepts v1 through v4. Banks without these fields keep their earlier export version.
 
 For a submitted check, evaluation stores engine, method, verdict (nullable), explanation, reference status and applicable tolerances. The recorded grade is objective when the automatic verdict stands. Overrides record the replacement under self with override_reason and retain the original check. Abstentions can remain unscored. Optional reasoning_grade is always self-assessed and excluded from correctness. The private SQLite backup carries these records. Question exports exclude attempts and override reasons.
 
 The editor labels canonical as Reference answer and solution as Ideal solution for math. Attempts reuse answer for the final answer, why for the optional reasoning and work for scratch calculations. Only answer goes to the checker. Technical review notes are private attempt text. A missing_key flag distinguishes absent reference answers from unsupported expressions. New reveal-only records mark assistance and remain unscored. Previously finalized attempts and their engine versions stay unchanged.
+
+## SQLite v7 simplified practice history
+
+`graded_attempts` stores an attempt UUID, the canonical question ID and exact revision number (a composite foreign key), workspace, session and round identifiers, UTC time, original verdict, binary correctness and prior reveal flag. The original Problem Solving verdict `unknown` represents **I don't know**. No source text, answers, implementation, test data or solutions are copied. Updates are blocked. A unique workspace, round and question tuple prevents duplicate deliveries from changing the first outcome.
+
+The database upgrades transactionally on a writable open after making a private backup. Read-only browsing does not migrate. SQLite v1–v7 backups restore into the current schema after a safety snapshot. Restoring a pre-v7 database replaces newer outcomes with an empty simplified history. Existing legacy attempts stay in their original tables. Their mode, assistance and round semantics cannot be inferred reliably. Question interchange versions and payloads are unchanged.
+
+`bank.performance.rolling` reads the newest five outcomes by UTC time with insertion order breaking ties, then returns them oldest first. Accuracy is a ratio from 0 to 1 or undefined. `summarize` returns composition, coverage, equally weighted accuracy and the sorted revisit list, using one consistent database snapshot. Draft and Active are current because new simplified questions are drafts. Archived questions disappear from current calculations while their history stays intact. Latest classifications apply to all current groupings. An absent category falls back to a legacy type except for the default Conceptual placeholder. Explicitly cleared classifications remain unclassified.
+
+Composition counts every current question once, including flashcard-only material. Distribution percentages use a 0–100 scale. Coverage counts attempted eligible IDs over eligible IDs and is undefined for an empty pool. Eligibility uses the current Problem Solving category and supported-answer rules or a Coding question with stored cases and a parseable starter function. Local Docker availability does not change coverage. Current accuracy and category accuracy use the same currently eligible attempted IDs as coverage. Eligibility changes leave stored outcomes intact. The overall mean weights each question once across categories, regardless of the number of attempts available in its rolling window. Revisit requires current eligibility and accuracy at or below 60%. Ties favor more recent-window errors, then earlier last attempts, then ascending canonical ID.
+
+## Permanent removal from Question Bank
+
+The confirmed question ID and revision payload are checked under a SQLite write lock. A separate reader backs up the committed bank before any deletion. The operation removes graded outcomes, legacy review events and attempts, prepared answers, revisions and the canonical row. Shared session queues retain their progress and surviving drafts. A replacement active legacy prompt starts paused. Question-only sessions disappear.
+
+Deletion removes inbound links across all revisions, including preserved story revisions, and prunes resource lists and plan tasks. Existing editor and recovery databases participate via SQLite ATTACH. Revision-specific drafts are deleted. Pending recovery links require another decision and completed receipts lose their bank pointers while retaining source identities and totals. The bank snapshot does not restore sidecar changes. Foreign keys and the question, practice, preparation and study document relationships are validated before commit. Any failure rolls back the transaction.
+
+Simplified practice checks live question IDs on rerun. It prunes pinned rounds without reselecting or reshuffling surviving questions. Foreign keys reject late grading writes even when a coding worker was already running. A private backup can restore the bank, so this operation is not a secure purge of all historical copies.
+
+## Simplified question titles
+
+The optional Title input writes the existing required revision field `title`. Blank or whitespace-only input generates a label from the first nonblank prompt line. The editor strips common heading, emphasis, inline code and link markers before limiting the generated label to 90 characters. This is a lightweight first-line formatter. The prompt remains intact.
+
+There is no stored automatic-title flag. Older titles matching the previous first-line default are normalized for display only. The editor preserves an unchanged stored title on unrelated saves. Clear Title to regenerate it when revising a prompt. Practice rounds keep the title of the pinned revision. Statistics uses the latest revision and joins attempts by question ID.

@@ -15,6 +15,8 @@ bank/interviews.py bank/interview_ui.py tests/test_interviews.py tests/browser_b
 bank/drafts.py bank/study.py bank/study_ui.py bank/study_store.py tests/test_study.py tests/test_integrated.py
 bank/__init__.py bank/analytics.py bank/analytics_ui.py bank/history.py
 bank/history_review.py bank/history_ui.py bank/ingest.py bank/model.py
+bank/eligibility.py bank/performance.py bank/statistics_ui.py tests/test_performance.py
+bank/submissions.py bank/runner.py bank/workspace.py bank/cases.py bank/coding.py bank/ace/mode-json.js bank/ace/ace.js bank/ace/mode-python.js bank/ace/theme-tomorrow_night.js bank/ace/LICENSE
 bank/ui.py bank/grading.py tests/test_grading.py
 bank/practice.py bank/practice_ui.py bank/storage.py bank/store.py bank/taxonomy.py
 tests/__init__.py tests/test_analytics.py tests/test_app.py tests/test_bank.py
