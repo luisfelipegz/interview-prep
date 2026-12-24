@@ -28,8 +28,101 @@ class DefaultInterface(unittest.TestCase):
         self.assertEqual(app.header[0].value, "Question Bank")
         self.assertEqual(app.button[0].label, "Add Question")
         self.assertTrue(all(b.key.startswith("open_card_") for b in list(app.button)[1:]))
-        self.assertFalse(app.text_input)
+        self.assertEqual([field.label for field in app.text_input], ["Search questions"])
         return app
+
+    def test_live_search_only_matches_titles_and_full_prompts(self) -> None:
+        from contextlib import closing
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        with closing(bank.db):
+            first = bank.save(dict(example("Solve $x^2=4$"), title="Algebra", solution="Hidden steps"))
+            second = bank.save(dict(example("Context " * 40 + "Momentum"), title="Physics", canonical="Hidden key"))
+        path = self.root / "bank.sqlite3"
+        before = path.read_bytes()
+        app = self.browse()
+        cards = [m.value for m in app.markdown]
+        self.assertNotIn("Momentum", "".join(cards))
+        for query, expected in [("aLGe", [first]), ("MOMENTUM", [second]), ("hidden", []),
+                                ("", [first, second])]:
+            with self.subTest(query=query):
+                app.text_input[0].set_value(query).run()
+                self.assertFalse(app.exception)
+                self.assertCountEqual([b.key for b in list(app.button)[1:]],
+                                      ["open_card_" + key for key in expected])
+                self.assertEqual([c.value for c in app.caption], [] if expected else ["No matching questions."])
+        self.assertEqual([m.value for m in app.markdown], cards)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_bank_filters_and_return(self) -> None:
+        from contextlib import closing
+        from bank.store import Bank
+        from bank.model import blank
+
+        bank = Bank(self.root)
+        with closing(bank.db):
+            def add(prompt: str, **fields: str) -> str:
+                return bank.save(dict(blank(), title="Problem", prompt=prompt, **fields))
+
+            a = add("Trees", category="Coding", difficulty="Hard", company="Atlas")
+            b = add("Graphs", category="Coding", difficulty="Easy", company="ATLAS")
+            c = add("Coins", category="Probability", difficulty="Hard", company="Other")
+            d = add("Unclassified")
+        path = self.root / "bank.sqlite3"
+        before = path.read_bytes()
+        app = self.browse()
+
+        def cards(*keys: str) -> None:
+            self.assertFalse(app.exception)
+            self.assertCountEqual([b.key for b in list(app.button)[1:]], ["open_card_" + k for k in keys])
+
+        self.assertEqual([box.label for box in app.selectbox], ["Category", "Difficulty", "Company"])
+        self.assertEqual([box.value for box in app.selectbox], ["All"] * 3)
+        self.assertEqual(app.selectbox[2].options, ["All", "Atlas", "Other"])
+        cards(a, b, c, d)
+        app.selectbox[0].select("Probability").run()
+        cards(c)
+        app.selectbox[0].select("All")
+        app.selectbox[1].select("Hard").run()
+        cards(a, c)
+        app.selectbox[1].select("All")
+        app.selectbox[2].select("Atlas").run()
+        cards(a, b)
+        app.selectbox[0].select("Coding")
+        app.selectbox[1].select("Hard").run()
+        cards(a)
+        app.text_input[0].set_value("graphs").run()
+        cards()
+        self.assertEqual(app.caption[0].value, "No matching questions.")
+        app.text_input[0].set_value("TREE").run()
+        cards(a)
+        app.button(key="open_card_" + a).click().run()
+        app.button[0].click().run()
+        self.assertEqual([box.value for box in app.selectbox], ["Coding", "Hard", "Atlas"])
+        self.assertEqual(app.text_input[0].value, "TREE")
+        cards(a)
+        for box in app.selectbox:
+            box.select("All")
+        app.text_input[0].set_value("").run()
+        cards(a, b, c, d)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_legacy_and_cleared_classifications(self) -> None:
+        from contextlib import closing
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        with closing(bank.db):
+            key = bank.save(dict(example("Original"), type="Statistics"))
+            bank.save(dict(example("Cleared"), type="Statistics", company="", category=""))
+        app = self.browse()
+        for index, value in [(0, "Statistics"), (2, "Example B")]:
+            app.selectbox[index].select(value).run()
+            self.assertEqual([b.key for b in list(app.button)[1:]], ["open_card_" + key])
+            app.selectbox[index].select("All").run()
 
     def add_form(self) -> AppTest:
         app = self.browse()
@@ -54,6 +147,78 @@ class DefaultInterface(unittest.TestCase):
         self.assertEqual(app.markdown[-1].value, "**What is acceleration?**")
         app.button(key="open_card_" + row["id"]).click().run()
         self.assertEqual([h.value for h in app.subheader], ["Question"])
+
+    def enter_company(self, app: AppTest, name: str) -> None:
+        # AppTest serializes only listed options. Simulate the browser's created option.
+        box = app.selectbox[2]
+        self.assertTrue(box.proto.accept_new_options)
+        if name not in box.options:
+            box.options.append(name)
+        box.select(name)
+
+    def test_classification_and_company_suggestions(self) -> None:
+        from bank.store import browse_questions
+
+        app = self.add_form()
+        self.assertEqual(app.expander[0].label, "Optional Classification")
+        self.assertEqual([b.label for b in app.selectbox], ["Category", "Difficulty", "Company"])
+        self.assertEqual([b.value for b in app.selectbox], ["Unspecified", "Unspecified", None])
+        app.text_area[0].set_value("First")
+        app.selectbox[0].select("Probability")
+        app.selectbox[1].select("Medium")
+        self.enter_company(app, "  Atlas Atomics  ")
+        app.button[0].click().run()
+        row, = browse_questions(self.root).values()
+        data = row["data"]
+        self.assertEqual((data["category"], data["difficulty"], data["company"]),
+                         ("Probability", "Medium", "Atlas Atomics"))
+        self.assertEqual(data["sources"], [])
+        for prompt, name in [("Second", " atlas ATOMICS "), ("Third", "Atlas Atomics")]:
+            app = self.add_form()
+            self.assertEqual(app.selectbox[2].options, ["Atlas Atomics"])
+            app.text_area[0].set_value(prompt)
+            self.enter_company(app, name)
+            app.button[0].click().run()
+            self.assertTrue(app.success)
+        rows = browse_questions(self.root)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({r["data"]["company"] for r in rows.values()}, {"Atlas Atomics"})
+        app = self.add_form()
+        self.enter_company(app, "Canceled company")
+        app.button[1].click().run()
+        self.assertEqual(self.add_form().selectbox[2].options, ["Atlas Atomics"])
+        self.assertEqual(browse_questions(self.root), rows)
+
+    def test_classification_edit_preserves_legacy_evidence(self) -> None:
+        from bank.store import Bank, parse
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        self.addCleanup(bank.db.close)
+        data = dict(example("**Find** $x$"), type="Statistics", difficulty="Easy", canonical="$2$")
+        data["sources"] = [dict(data["sources"][0], companies=["Example A"])]
+        key = bank.save(data)
+        first, = bank.rows()
+        app = self.browse()
+        app.button(key="open_card_" + key).click().run()
+        app.button[1].click().run()
+        self.assertEqual([b.value for b in app.selectbox], ["Statistics", "Easy", "Example A"])
+        app.selectbox[0].select("Coding")
+        app.selectbox[1].select("Hard")
+        self.enter_company(app, "Example B")
+        app.button[0].click().run()
+        app.button[1].click().run()
+        self.assertEqual([b.value for b in app.selectbox], ["Coding", "Hard", "Example B"])
+        app.selectbox[2].select(None)
+        app.button[0].click().run()
+        app.button[1].click().run()
+        self.assertIsNone(app.selectbox[2].value)
+        rows = bank.rows()
+        self.assertEqual(rows[0], first)
+        self.assertEqual([(r["id"], r["revision"]) for r in rows], [(key, 1), (key, 2), (key, 3)])
+        self.assertEqual(rows[-1]["data"], dict(data, category="Coding", difficulty="Hard", company=""))
+        self.assertEqual(parse(bank.export()), rows)
+        self.assertEqual(bank.db.execute("PRAGMA user_version").fetchone()[0], 6)
 
     def test_add_formatted_question_preserves_bank(self) -> None:
         from bank.store import Bank

@@ -232,3 +232,89 @@ def statement_markdown(source: str) -> str:
         return match.group()
 
     return _PREVIEW_SPAN.sub(convert, source)
+
+
+CLASSIFICATIONS = (
+    ("category", ("Coding", "Probability", "Statistics", "Mathematics", "Machine Learning",
+                  "Physics & Engineering", "Behavioral & Research")),
+    ("difficulty", ("Easy", "Medium", "Hard")),
+)
+
+
+def filter_questions(questions: dict[str, dict], query: str) -> dict[str, dict]:
+    """Filter current revisions in memory, keeping choices independent of search results."""
+    def companies(data: dict) -> list[str]:
+        # An explicit choice (including clearing) overrides legacy source associations.
+        if "company" in data:
+            return [data["company"].strip()] if data["company"].strip() else []
+        return [name.strip() for source in data["sources"] for name in source["companies"]]
+
+    names = {}
+    for row in reversed(questions.values()):
+        for name in companies(row["data"]):
+            names.setdefault(name.casefold(), name)
+
+    columns = st.columns(3)
+    selections = []
+    fields = (*CLASSIFICATIONS, ("company", sorted(names.values(), key=str.casefold)))
+    for column, (field, options) in zip(columns, fields):
+        key = "bank_filter_" + field
+        # Disambiguate a company literally named "All" from the reset option.
+        choices = {"All": ""}
+        for name in options:
+            label = name
+            while label in choices:
+                label += " (company)"
+            choices[label] = name.casefold()
+        if st.session_state.get(key, "All") not in choices:
+            st.session_state[key] = "All"
+        selected = column.selectbox(field.title(), list(choices), key=key, persist_state="session")
+        selections.append(choices[selected])
+    category, difficulty, company = selections
+
+    def matches(data: dict) -> bool:
+        return (
+            (not category or category == data.get("category", data["type"]).casefold())
+            and (not difficulty or difficulty == data.get("difficulty", "").casefold())
+            and (not company or any(company == name.casefold() for name in companies(data)))
+            and (not query or query in data["title"].casefold() or query in data["prompt"].casefold())
+        )
+
+    return {key: row for key, row in questions.items() if matches(row["data"])}
+
+
+def classification_changes(data: dict, questions: dict[str, dict]) -> dict[str, str]:
+    """Return only explicit edits. Never rewrite legacy types or company evidence."""
+    changes = {}
+    for field, options in CLASSIFICATIONS:
+        current = data.get(field, data["type"] if field == "category" else "")
+        choices = ("Unspecified", *options)
+        index = next((i for i, name in enumerate(choices) if name.casefold() == current.casefold()), 0)
+        selected = st.selectbox(field.title(), choices, index=index)
+        if selected != choices[index]:
+            changes[field] = "" if selected == "Unspecified" else selected
+
+    def source_names(question: dict) -> list[str]:
+        return [name.strip() for source in question["sources"] for name in source["companies"]]
+
+    # Prefer the earliest existing spelling, including names recorded by legacy sources.
+    names = {}
+    for row in reversed(questions.values()):
+        question = row["data"]
+        for name in (*source_names(question), question.get("company", "").strip()):
+            if name:
+                names.setdefault(name.casefold(), name)
+    options = sorted(names.values(), key=str.casefold)
+    sources = {name.casefold() for name in source_names(data)}
+    # An explicit empty override keeps a cleared source-derived selection empty.
+    current = data.get("company", next(iter(sources)) if len(sources) == 1 else "").casefold()
+    # Streamlit only enables clearing with index=None. Seed each form once.
+    key = "company_" + st.session_state.edit_token
+    if key not in st.session_state:
+        st.session_state[key] = names.get(current)
+    selected = st.selectbox("Company", options, index=None, key=key,
+                            placeholder="Search or enter a company", accept_new_options=True)
+    company = (selected or "").strip()
+    if company.casefold() != current:
+        changes["company"] = names.get(company.casefold(), company)
+    return changes

@@ -13,7 +13,7 @@ if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
     from contextlib import closing
     from bank.model import ValidationError, blank
     from bank.store import Bank, browse_questions
-    from bank.ui import CARD_STYLE, display_title, plain, preview_markdown, render, statement_markdown
+    from bank.ui import CARD_STYLE, classification_changes, display_title, filter_questions, plain, preview_markdown, render, statement_markdown
 
     st.set_page_config(page_title="Interview Prep")
     st.title("Interview Prep")
@@ -34,6 +34,8 @@ if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
             prompt = st.text_area("Question", data["prompt"], height=200)
             solution = st.text_area("Reference solution", data["solution"], height=200)
             answer = st.text_area("Reference final answer", data.get("canonical", ""))
+            with st.expander("Optional Classification", expanded=False):
+                changes = classification_changes(data, questions)
             with st.container(horizontal=True):
                 save = st.form_submit_button("Save Question" if creating else "Save Changes", type="primary")
                 cancel = st.form_submit_button("Cancel")
@@ -44,7 +46,7 @@ if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
             if not prompt.strip():
                 st.error("Enter a question.")
                 st.stop()
-            updated = dict(data, prompt=prompt, solution=solution)
+            updated = dict(data, prompt=prompt, solution=solution, **changes)
             if creating:
                 updated["title"] = prompt.strip().split("\n", 1)[0][:90]
             if answer or "canonical" in data:
@@ -92,10 +94,15 @@ if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
               args=({"editing_question": None, "edit_token": uuid4().hex},))
     if message:
         st.success(message)
-    if not questions:
-        st.caption("No questions yet.")
+    search = st.text_input("Search questions", type="search", live=True,
+                           placeholder="Search questions", label_visibility="collapsed",
+                           key="bank_search", persist_state="session")
+    query = search.strip().casefold()
+    filtered = filter_questions(questions, query)
+    if not filtered:
+        st.caption("No matching questions." if questions or query else "No questions yet.")
     st.html(CARD_STYLE)
-    for question_id, row in questions.items():
+    for question_id, row in filtered.items():
         question = row["data"]
         title = display_title(question)
         first, _, rest = question["prompt"].strip().partition("\n")

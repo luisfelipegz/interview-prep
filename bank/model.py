@@ -60,7 +60,10 @@ def labels(values: list) -> None:
 
 
 def validate(q: dict) -> None:
-    check(isinstance(q, dict) and blank().keys() <= q.keys() <= blank().keys() | {"originals", "links", "answer_format"} | set(REFERENCE), "Invalid question fields.")
+    check(isinstance(q, dict) and blank().keys() <= q.keys() <= blank().keys() | {"originals", "links", "answer_format", "category", "company"} | set(REFERENCE), "Invalid question fields.")
+    for field in ("category", "company"):
+        value = q.get(field, "")
+        check(isinstance(value, str) and value == value.strip(), "Invalid classification.")
     check(all(isinstance(q.get(k, ""), str) for k in REFERENCE)
           and q.get("verification", "missing") in VERIFICATION, "Invalid reference fields.")
     check(q.get("answer_format", "") in ("", *ANSWER_FORMATS), "Invalid expected answer format.")
