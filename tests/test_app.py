@@ -26,7 +26,7 @@ class DefaultInterface(unittest.TestCase):
         self.assertFalse(app.error)
         self.assertEqual(app.title[0].value, "Interview Prep")
         self.assertEqual(app.header[0].value, "Question Bank")
-        self.assertFalse(app.button)
+        self.assertTrue(all(b.key.startswith("open_card_") for b in app.button))
         self.assertFalse(app.text_input)
         return app
 
@@ -71,6 +71,128 @@ class DefaultInterface(unittest.TestCase):
         app = self.browse()
         self.assertEqual(app.markdown[-1].value, "**Solve** $x^2=4$\n\n$$\nx=\\pm 2\n$$")
         self.assertFalse(app.markdown[-1].allow_html)
+
+    def test_open_complete_statement_and_return(self) -> None:
+        from contextlib import closing
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        prompt = "## Problem\n\n**Find** $x$.\n\n" + "Given conditions. " * 20
+        prompt += "\n\n$$\nx^2=4\n$$\n\n```python\nx = 2\n```"
+        bank = Bank(self.root)
+        with closing(bank.db):
+            key = bank.save(dict(example(prompt), title="Problem", canonical="Secret key", solution="Secret steps"))
+            bank.save(dict(example("Another question"), title="Problem"))
+        path = self.root / "bank.sqlite3"
+        before = path.read_bytes()
+        app = self.browse()
+        cards = [m.value for m in app.markdown]
+        app.button(key="open_card_" + key).click().run()
+        self.assertEqual([b.label for b in app.button], ["Back to Question Bank", "Edit"])
+        self.assertEqual([m.value for m in app.markdown], [cards[0], prompt, "Secret steps", "Secret key"])
+        app.button[0].click().run()
+        self.assertEqual([m.value for m in app.markdown], cards)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_detail_reference_sections(self) -> None:
+        import json
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        self.addCleanup(bank.db.close)
+        steps = "**Steps** " + r"\(x\)" + "\n\n```python\nx = 2\n```\n\n" + "Details " * 60 + "End"
+        displayed = steps.replace(r"\(x\)", "$x$")
+        solution, answer = "Reference Solution", "Reference Final Answer"
+        cases = [
+            (dict(solution=steps, canonical=r"\[x=2\]"), [solution, answer], [displayed, "$$\nx=2\n$$"]),
+            (dict(solution=steps), [solution], [displayed]),
+            (dict(canonical="0"), [answer], ["0"]),
+            ({}, [], []),
+            (dict(solution=None, canonical=None, answer_notes=None), [], []),
+            (dict(solution="", canonical=""), [], []),
+            (dict(solution=" \t", canonical="\n ", answer_notes=" "), [], []),
+            (dict(answer_notes="Sample response"), [solution], ["Sample response"]),
+            (dict(answer_notes=" 2 ", canonical="2"), [answer], ["2"]),
+            (dict(solution="Steps", answer_notes="Steps"), [solution], ["Steps"]),
+        ]
+        for index, (fields, headings, content) in enumerate(cases):
+            with self.subTest(index=index):
+                prompt = f"Question {index}"
+                record = example(prompt)
+                key = bank.save(record)
+                # Simulate historical payloads outside today's write validator.
+                for field in ("solution", "canonical", "answer_notes"):
+                    record.pop(field, None)
+                with bank.db:
+                    bank.db.execute("UPDATE revisions SET data=? WHERE id=?", (json.dumps(record | fields), key))
+                before = bank.rows()
+                app = self.browse()
+                app.button(key="open_card_" + key).click().run()
+                self.assertFalse(app.exception)
+                self.assertEqual([h.value for h in app.subheader], ["Question", *headings])
+                self.assertEqual([m.value for m in app.markdown][1:], [prompt, *content])
+                self.assertEqual([b.label for b in app.button], ["Back to Question Bank", "Edit"])
+                self.assertEqual(bank.rows(), before)
+
+    def editor(self):
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        self.addCleanup(bank.db.close)
+        key = bank.save(example())
+        app = self.browse()
+        app.button(key="open_card_" + key).click().run()
+        app.button[1].click().run()
+        return bank, app
+
+    def test_edit_preserves_history_and_hidden_fields(self) -> None:
+        bank, app = self.editor()
+        first, = bank.rows()
+        old = first["data"]
+        self.assertEqual([a.value for a in app.text_area], [old["prompt"], old["solution"], ""])
+        values = ["**Find** $x$\n\n```python\nx = 2\n```", "## Steps\n\n$$\nx=2\n$$", "$2$"]
+        for field, value in zip(app.text_area, values):
+            field.set_value(value)
+        app.button[0].click().run()
+        self.assertTrue(app.success)
+        self.assertEqual([m.value for m in app.markdown][1:], values)
+        previous, latest = bank.rows()
+        self.assertEqual(previous, first)
+        self.assertEqual((latest["id"], latest["revision"]), (first["id"], 2))
+        self.assertEqual(latest["data"], dict(old, prompt=values[0], solution=values[1], canonical=values[2]))
+        app.button[1].click().run()
+        self.assertEqual([a.value for a in app.text_area], values)
+
+    def test_empty_and_cancel_do_not_write(self) -> None:
+        bank, app = self.editor()
+        before = bank.rows()
+        app.text_area[0].set_value("   ")
+        app.text_area[1].set_value("Discard this")
+        app.button[0].click().run()
+        self.assertEqual(app.error[0].value, "Enter a question.")
+        self.assertEqual(app.text_area[1].value, "Discard this")
+        app.button[1].click().run()
+        self.assertFalse(app.text_area)
+        self.assertEqual(bank.rows(), before)
+        app.button[1].click().run()
+        self.assertEqual(app.text_area[1].value, before[0]["data"]["solution"])
+
+    def test_stale_edit_cannot_replace_another_revision(self) -> None:
+        bank, app = self.editor()
+        original, = bank.rows()
+        bank.save(dict(original["data"], hints="New hint"), original)
+        app.text_area[0].set_value("Another prompt")
+        app.button[0].click().run()
+        self.assertIn("changed", app.error[0].value)
+        self.assertEqual(len(bank.rows()), 2)
+
+    def test_statement_math_keeps_code_literal(self) -> None:
+        from bank.ui import statement_markdown
+
+        self.assertEqual(statement_markdown(r"Use \(x\) and `\(x\)`"), r"Use $x$ and `\(x\)`")
+        self.assertEqual(statement_markdown(r"\[x^2\]").strip(), "$$\nx^2\n$$")
 
     def test_preview_boundaries(self) -> None:
         from bank.ui import preview_markdown

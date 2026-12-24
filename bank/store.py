@@ -91,14 +91,14 @@ def current(rows: list[dict]) -> list[dict]:
     return sorted({r["id"]: r for r in rows}.values(), key=lambda r: r["created"], reverse=True)
 
 
-def browse_questions(folder: Path) -> list[dict]:
+def browse_questions(folder: Path) -> dict[str, dict]:
     """Read current revisions without creating a bank or running migrations."""
     if not (folder / "bank.sqlite3").exists():
-        return []
+        return {}
     path = database_path(private_directory(folder), "bank.sqlite3")
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
-        return [row["data"] for row in current(read_rows(db))]
+        return {row["id"]: row for row in current(read_rows(db))}
 
 
 def duplicates(rows: list[dict]) -> None:

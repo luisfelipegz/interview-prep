@@ -207,3 +207,28 @@ def preview_markdown(source: str, limit: int = 180) -> str:
     tail = source[start:limit - 1].rsplit(" ", 1)[0]
     result = ("".join(parts) + tail).strip()
     return result + ("\n\n…" if result.endswith(("$$", "```")) else "…")
+
+
+# Overlay a native, keyboard-accessible button without altering the preview layout.
+CARD_STYLE = """
+<style>
+[class*="st-key-bank_card_"] {position: relative}
+[class*="st-key-open_card_"] {position: absolute !important; inset: 0; z-index: 1; height: 100% !important}
+[class*="st-key-open_card_"] .stButton,
+[class*="st-key-open_card_"] button {width: 100%; height: 100%; opacity: 0}
+[class*="st-key-bank_card_"]:hover {border-color: currentColor}
+[class*="st-key-bank_card_"]:focus-within {outline: 2px solid currentColor; outline-offset: 2px}
+</style>
+"""
+
+
+def statement_markdown(source: str) -> str:
+    """Adapt alternate math delimiters for Streamlit without shortening the prompt."""
+    def convert(match: re.Match) -> str:
+        if match.lastgroup == "paren":
+            return f"${match['paren']}$"
+        if match.lastgroup == "bracket":
+            return f"\n\n$$\n{match['bracket']}\n$$\n\n"
+        return match.group()
+
+    return _PREVIEW_SPAN.sub(convert, source)
