@@ -26,9 +26,73 @@ class DefaultInterface(unittest.TestCase):
         self.assertFalse(app.error)
         self.assertEqual(app.title[0].value, "Interview Prep")
         self.assertEqual(app.header[0].value, "Question Bank")
-        self.assertTrue(all(b.key.startswith("open_card_") for b in app.button))
+        self.assertEqual(app.button[0].label, "Add Question")
+        self.assertTrue(all(b.key.startswith("open_card_") for b in list(app.button)[1:]))
         self.assertFalse(app.text_input)
         return app
+
+    def add_form(self) -> AppTest:
+        app = self.browse()
+        app.button[0].click().run()
+        self.assertEqual([a.label for a in app.text_area],
+                         ["Question", "Reference solution", "Reference final answer"])
+        self.assertEqual([b.label for b in app.button], ["Save Question", "Cancel"])
+        return app
+
+    def test_add_prompt_only(self) -> None:
+        from bank.store import browse_questions
+
+        app = self.add_form()
+        app.text_area[0].set_value("What is acceleration?")
+        app.button[0].click().run()
+        self.assertTrue(app.success)
+        self.assertFalse(app.text_area)
+        row, = browse_questions(self.root).values()
+        self.assertEqual(row["revision"], 1)
+        self.assertEqual(row["data"]["sources"], [])
+        self.assertEqual(row["data"]["status"], "Draft")
+        self.assertEqual(app.markdown[-1].value, "**What is acceleration?**")
+        app.button(key="open_card_" + row["id"]).click().run()
+        self.assertEqual([h.value for h in app.subheader], ["Question"])
+
+    def test_add_formatted_question_preserves_bank(self) -> None:
+        from bank.store import Bank
+        from tests.test_bank import example
+
+        bank = Bank(self.root)
+        self.addCleanup(bank.db.close)
+        bank.save(example())
+        bank.save(example("Revised"), bank.rows()[0])
+        before = bank.rows()
+        schema = bank.db.execute("SELECT sql FROM sqlite_master").fetchall()
+        values = ["## Algebra\n\n**Find** $x$.", "$$\nx=2\n$$\n\n```python\nx = 2\n```", "$2$"]
+        app = self.add_form()
+        for field, value in zip(app.text_area, values):
+            field.set_value(value)
+        app.button[0].click().run()
+        self.assertTrue(app.success)
+        self.assertEqual(bank.db.execute("SELECT sql FROM sqlite_master").fetchall(), schema)
+        rows = bank.rows()
+        self.assertEqual([r for r in rows if r["id"] == before[0]["id"]], before)
+        new, = [r for r in rows if r["id"] != before[0]["id"]]
+        self.assertEqual([new["data"][k] for k in ("prompt", "solution", "canonical")], values)
+        app.button(key="open_card_" + new["id"]).click().run()
+        self.assertEqual([m.value for m in app.markdown][1:], values)
+
+    def test_add_empty_and_cancel_leave_no_database(self) -> None:
+        app = self.add_form()
+        app.text_area[1].set_value("Discard")
+        for value in ("", " \t\n"):
+            app.text_area[0].set_value(value)
+            app.button[0].click().run()
+            self.assertEqual(app.error[0].value, "Enter a question.")
+            self.assertEqual(app.text_area[1].value, "Discard")
+        app.text_area[0].set_value("Unsaved")
+        app.button[1].click().run()
+        self.assertEqual(app.caption[0].value, "No questions yet.")
+        self.assertEqual(os.listdir(self.root), [])
+        app.button[0].click().run()
+        self.assertEqual([a.value for a in app.text_area], ["", "", ""])
 
     def test_missing_bank_stays_missing(self) -> None:
         self.assertEqual(self.browse().caption[0].value, "No questions yet.")

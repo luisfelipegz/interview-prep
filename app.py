@@ -11,7 +11,7 @@ import streamlit as st
 if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
     from bank.storage import data_home
     from contextlib import closing
-    from bank.model import ValidationError
+    from bank.model import ValidationError, blank
     from bank.store import Bank, browse_questions
     from bank.ui import CARD_STYLE, display_title, plain, preview_markdown, render, statement_markdown
 
@@ -25,47 +25,52 @@ if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
         st.error("Could not read the question bank. Check the database location and permissions.")
         st.stop()
     selected = questions.get(st.session_state.get("open_question_id"))
-    if selected is not None:
-        original = st.session_state.get("editing_question")
-        if original and original["id"] == selected["id"]:
-            data = original["data"]
-            with st.form("edit_" + st.session_state.edit_token, enter_to_submit=False):
-                prompt = st.text_area("Question", data["prompt"], height=200)
-                solution = st.text_area("Reference solution", data["solution"], height=200)
-                answer = st.text_area("Reference final answer", data.get("canonical", ""))
-                with st.container(horizontal=True):
-                    save = st.form_submit_button("Save Changes", type="primary")
-                    cancel = st.form_submit_button("Cancel")
-            if cancel:
+    if "editing_question" in st.session_state:
+        # A new question has no previous revision.
+        original = st.session_state.editing_question
+        creating = original is None
+        data = blank() if creating else original["data"]
+        with st.form("edit_" + st.session_state.edit_token, enter_to_submit=False):
+            prompt = st.text_area("Question", data["prompt"], height=200)
+            solution = st.text_area("Reference solution", data["solution"], height=200)
+            answer = st.text_area("Reference final answer", data.get("canonical", ""))
+            with st.container(horizontal=True):
+                save = st.form_submit_button("Save Question" if creating else "Save Changes", type="primary")
+                cancel = st.form_submit_button("Cancel")
+        if cancel:
+            del st.session_state.editing_question
+            st.rerun()
+        if save:
+            if not prompt.strip():
+                st.error("Enter a question.")
+                st.stop()
+            updated = dict(data, prompt=prompt, solution=solution)
+            if creating:
+                updated["title"] = prompt.strip().split("\n", 1)[0][:90]
+            if answer or "canonical" in data:
+                updated["canonical"] = answer
+            try:
+                if updated != data:
+                    bank = Bank(data_home())
+                    with closing(bank.db):
+                        bank.save(updated, original)
+            except ValidationError as error:
+                st.error(str(error))
+            except (OSError, ValueError, sqlite3.Error):
+                st.error("Could not save changes. Check the database location and permissions.")
+            else:
                 del st.session_state.editing_question
+                st.session_state.question_saved = "Question saved." if creating else "Changes saved."
                 st.rerun()
-            if save:
-                if not prompt.strip():
-                    st.error("Enter a question.")
-                    st.stop()
-                updated = dict(data, prompt=prompt, solution=solution)
-                if answer or "canonical" in data:
-                    updated["canonical"] = answer
-                try:
-                    if updated != data:
-                        bank = Bank(data_home())
-                        with closing(bank.db):
-                            bank.save(updated, original)
-                except ValidationError as error:
-                    st.error(str(error))
-                except (OSError, ValueError, sqlite3.Error):
-                    st.error("Could not save changes. Check the database location and permissions.")
-                else:
-                    del st.session_state.editing_question
-                    st.session_state.question_saved = True
-                    st.rerun()
-            st.stop()
+        st.stop()
 
+    message = st.session_state.pop("question_saved", None)
+    if selected is not None:
         with st.container(horizontal=True):
             st.button("Back to Question Bank", on_click=st.session_state.pop, args=("open_question_id", None))
             st.button("Edit", on_click=st.session_state.update, args=({"editing_question": selected, "edit_token": uuid4().hex},))
-        if st.session_state.pop("question_saved", False):
-            st.success("Changes saved.")
+        if message:
+            st.success(message)
         data = selected["data"]
         st.subheader("Question", anchor=False)
         render(statement_markdown(data["prompt"]))
@@ -83,6 +88,10 @@ if os.environ.get("INTERVIEW_PREP_UI") != "legacy":
             render(statement_markdown(answer))
         st.stop()
 
+    st.button("Add Question", type="primary", on_click=st.session_state.update,
+              args=({"editing_question": None, "edit_token": uuid4().hex},))
+    if message:
+        st.success(message)
     if not questions:
         st.caption("No questions yet.")
     st.html(CARD_STYLE)
